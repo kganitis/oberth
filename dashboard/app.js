@@ -22,7 +22,7 @@ const forge = (url) => { try { const h = new URL(url).hostname; return FORGE_NAM
 const repoIcon = (url) => (url.startsWith('https://github.com/') ? GITHUB : BRANCH);
 const ACTIVE = ['installing', 'starting', 'running', 'stopping'];
 let projects = [];
-let agenda = { needs: [], look: [], count: 0 };
+let agenda = { needs: [], look: [], later: [], count: 0 };
 let loaded = false;
 const prevStatus = new Map();   // last seen status per id, to notice a fresh failure
 const optimistic = new Map();   // id → status shown while a launch/stop request is in flight
@@ -41,7 +41,8 @@ const STATUS_MEANS = {
   idea: 'not started yet',
   released: 'out where anyone can use it (separate from the status)',
 };
-let statusFilter = Object.hasOwn(STATUSES, store.get('sfilter') ?? '') || store.get('sfilter') === 'released' ? store.get('sfilter') : 'all';
+const TODO_MEANS = 'something waits for you: an Agenda item (put off with Later too), uncommitted or unpushed work, a failed launch or check';
+let statusFilter = Object.hasOwn(STATUSES, store.get('sfilter') ?? '') || ['released', 'todo'].includes(store.get('sfilter')) ? store.get('sfilter') : 'all';
 let filter = 'all'; // Output tab: 'all' lines or 'errors' only
 
 // Grouping and order of the stopped projects (Running stays on top, Hidden at the bottom), remembered like the filter.
@@ -266,24 +267,34 @@ function summary(visible) {
 
 const mainLabel = (it, p) => ({ session: 'Open session', assistant: p?.assistant ? 'Open session' : 'New session', tab: it.action.tab === 'about' ? 'About' : 'Git', 'backup-log': 'Show log', url: it.action.url?.startsWith('https://github.com/') ? 'Open on GitHub' : 'Open site', review: 'Open review' })[it.action.kind];
 
+const backOn = (ms) => new Date(ms).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+
 function agendaRow(it) {
   const p = projects.find((x) => x.id === it.projectId);
-  const needs = it.level === 'needs';
-  return `<div class="arow ${needs ? 'needs' : 'quiet'}" data-agkey="${esc(it.key)}"${p ? ` data-agid="${esc(p.id)}"` : ''}>
+  const held = !!it.laterUntil;
+  // a held item keeps its level's look, toned down; the orange edge stays for what is in Needs you now
+  const needs = it.level === 'needs' && !held;
+  const age = held ? `<span class="age" title="Put off with Later; it comes back by itself then, or sooner if it changes">back ${esc(backOn(it.laterUntil))}</span>` : `<span class="age">${esc(ago(it.since))}</span>`;
+  const acts = held ? '<button class="later" data-ag="back">Bring back</button>'
+    : `${it.source === 'ask' ? '<button class="later" data-ag="done">Done</button>' : ''}<button class="later" data-ag="later">Later</button>`;
+  return `<div class="arow ${needs ? 'needs' : 'quiet'}${held ? ' held' : ''}" data-agkey="${esc(it.key)}"${p ? ` data-agid="${esc(p.id)}"` : ''}>
     ${p ? `<img src="${iconSrc(p)}" alt="">` : `<span class="badge">${WARN}</span>`}
-    <div><div class="t">${esc(it.title)}</div><div class="p">${esc(it.where)}${it.detail ? ` · ${esc(it.detail)}` : ''}</div></div>
-    <span class="age">${esc(ago(it.since))}</span>
+    <div><div class="t">${esc(it.title)}</div><div class="p">${esc(it.where)}${held && it.level === 'needs' ? ' · was in Needs you' : ''}${it.detail ? ` · ${esc(it.detail)}` : ''}</div></div>
+    ${age}
     <button class="btn ${needs ? 'go' : ''}" data-ag="open">${esc(mainLabel(it, p))}</button>
-    <span class="acts">${it.source === 'ask' ? '<button class="later" data-ag="done">Done</button>' : ''}<button class="later" data-ag="later">Later</button></span>
+    <span class="acts">${acts}</span>
   </div>`;
 }
 
 function renderAgenda() {
   const h = agenda.health;
   const notes = [h?.sessions && !h.sessions.ok && `Can't read ${AI?.label ?? 'the assistant'}'s sessions, so this list may be missing items.`, h?.backup && !h.backup.ok && "Can't read the backup log.", h?.outside && !h.outside.ok && `${h.outside.error}, so issues from others may be missing.`].filter(Boolean);
-  $('#agenda').hidden = !agenda.needs.length && !agenda.look.length && !notes.length;
+  const later = agenda.later ?? [];
+  $('#agenda').hidden = !agenda.needs.length && !agenda.look.length && !later.length && !notes.length;
   $('#ag-needs-box').hidden = !agenda.needs.length;
   $('#ag-look-box').hidden = !agenda.look.length;
+  $('#ag-later-box').hidden = !later.length;
+  $('#ag-later-count').textContent = later.length ? `· ${later.length}` : '';
   $('#ag-count').textContent = agenda.needs.length ? `· ${agenda.needs.length}` : '';
   if ($('#nav-need')) $('#nav-need').textContent = agenda.needs.length || '';
   $('#ag-look-count').textContent = agenda.look.length ? `· ${agenda.look.length}` : '';
@@ -293,8 +304,12 @@ function renderAgenda() {
   const shut = !folded.has('agenda:look');
   $('#ag-look-box').classList.toggle('folded', shut);
   $('#ag-look-box h2').setAttribute('aria-expanded', String(!shut));
+  // Later starts folded too, by the same rule
+  const shutLater = !folded.has('agenda:later');
+  $('#ag-later-box').classList.toggle('folded', shutLater);
+  $('#ag-later-box h2').setAttribute('aria-expanded', String(!shutLater));
   // rewrite only on change, as with the project rows
-  for (const [box, list] of [[$('#ag-needs'), agenda.needs], [$('#ag-look'), agenda.look]]) {
+  for (const [box, list] of [[$('#ag-needs'), agenda.needs], [$('#ag-look'), agenda.look], [$('#ag-later'), later]]) {
     const html = list.map(agendaRow).join('');
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
   }
@@ -311,14 +326,22 @@ async function refreshAgenda() {
 }
 
 async function agendaAct(key, what) {
-  const it = [...agenda.needs, ...agenda.look].find((x) => x.key === key);
+  const it = [...agenda.needs, ...agenda.look, ...(agenda.later ?? [])].find((x) => x.key === key);
   if (!it) return;
   if (what === 'open' && it.action.kind === 'tab') return select(it.projectId, it.action.tab);
   if (what === 'open' && it.action.kind === 'review') { location.href = `/logbook?week=${encodeURIComponent(it.action.start)}`; return; }
   if (what === 'open') await post('/api/agenda/open', { key });
   if (what === 'later') await post('/api/agenda/later', { key });
+  if (what === 'back') await post('/api/agenda/back', { key });
   if (what === 'done') await post(`/api/agenda/asks/${enc(key.slice('ask:'.length))}/done`);
   await refreshAgenda();
+}
+
+// Projects with something for the owner to do: what the Agenda holds for them, Later included, and what the row's
+// chips already show (uncommitted or unpushed work, a failed launch or check) even before the Agenda's thresholds pass.
+function toDo(p) {
+  if ([...agenda.needs, ...agenda.look, ...(agenda.later ?? [])].some((it) => it.projectId === p.id)) return true;
+  return !!(p.git?.changed || p.git?.ahead || statusOf(p) === 'failed' || p.checks.some((n) => p.scripts?.[n]?.status === 'failed'));
 }
 
 function render() {
@@ -327,7 +350,7 @@ function render() {
   const grouping = GROUPINGS[groupBy];
   const groups = Object.fromEntries(Object.keys(grouping.groups).map((k) => [k, []]));
   // the status filter narrows the stopped lists; running projects always show
-  const shown = (p) => statusFilter === 'all' || (statusFilter === 'released' ? !!p.about?.released : (p.about?.status ?? 'active') === statusFilter);
+  const shown = (p) => statusFilter === 'all' || (statusFilter === 'todo' ? toDo(p) : statusFilter === 'released' ? !!p.about?.released : (p.about?.status ?? 'active') === statusFilter);
   for (const p of projects) {
     if (p.hidden) hidden.push(p);
     else if (ACTIVE.includes(statusOf(p))) running.push(p);
@@ -361,8 +384,13 @@ function render() {
   $('#group-by').value = groupBy;
   $('#sort-by').value = sortBy;
   $('#summary').innerHTML = summary(projects.filter((p) => !p.hidden));
-  $('#sfilters').hidden = !projects.some((p) => p.about?.status || p.about?.released);
-  for (const b of document.querySelectorAll('[data-sfilter]')) { b.classList.toggle('on', b.dataset.sfilter === statusFilter); b.title = STATUS_MEANS[b.dataset.sfilter] ?? ''; }
+  // All and To do always help; the status buttons only once some project has a status or Released
+  const statuses = projects.some((p) => p.about?.status || p.about?.released);
+  for (const b of document.querySelectorAll('[data-sfilter]')) b.hidden = !statuses && !['all', 'todo'].includes(b.dataset.sfilter);
+  $('[data-sfilter="released"]').parentElement.hidden = !statuses;
+  for (const b of document.querySelectorAll('[data-sfilter]')) { b.classList.toggle('on', b.dataset.sfilter === statusFilter); b.title = b.dataset.sfilter === 'todo' ? TODO_MEANS : STATUS_MEANS[b.dataset.sfilter] ?? ''; }
+  const todo = projects.filter((p) => !p.hidden && !ACTIVE.includes(statusOf(p)) && toDo(p)).length;
+  $('#todo-n').textContent = todo ? ` ${todo}` : '';
   $('#stop-all').hidden = running.length === 0;
   $('#banners').querySelectorAll('.leftover').forEach((e) => e.remove());
   for (const p of projects) for (const f of p.foreign) {

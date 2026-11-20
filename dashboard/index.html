@@ -14,7 +14,7 @@
   <main>
     <div class="phead"><h1 id="view-title">Projects</h1><span id="summary" class="sum"></span><span id="ideas-sum" class="sum"></span><button class="kbar" id="kbar" title="Jump to a project or action (⌘K)">⌕ Jump to a project or action…<kbd>⌘K</kbd></button><button id="stop-all" class="btn stop" hidden>Stop all</button></div>
     <div class="activity" id="activity" hidden></div>
-    <div class="filters" id="filters"><span class="sfilters" id="sfilters" hidden><span class="seg"><button data-sfilter="all" class="on">All</button><button data-sfilter="active">Active</button><button data-sfilter="paused">Paused</button><button data-sfilter="finished">Finished</button><button data-sfilter="idea">Ideas</button></span><span class="seg"><button data-sfilter="released">Released</button></span></span>
+    <div class="filters" id="filters"><span class="sfilters" id="sfilters"><span class="seg"><button data-sfilter="all" class="on">All</button><button data-sfilter="active">Active</button><button data-sfilter="paused">Paused</button><button data-sfilter="finished">Finished</button><button data-sfilter="idea">Ideas</button></span><span class="seg"><button data-sfilter="released">Released</button></span><span class="seg"><button data-sfilter="todo">To do<span class="n" id="todo-n"></span></button></span></span>
       <span class="view"><label>Group <select id="group-by"><option value="kind">Kind</option><option value="status">Status</option></select></label><label>Sort <select id="sort-by"><option value="recent">Recent</option><option value="updated">Last updated</option><option value="launched">Last launched</option><option value="name">Name</option><option value="started">Started</option><option value="attention">Needs attention</option></select></label></span></div>
     <div id="banners"></div>
     <p id="offline" hidden>Can't reach Oberth service.</p>
@@ -22,6 +22,7 @@
       <div id="ag-needs-box"><h2>Needs you <span class="n" id="ag-count"></span></h2><div class="list" id="ag-needs"></div></div>
       <p class="agnote" id="ag-health" hidden></p>
       <div id="ag-look-box"><h2 class="fold" data-fold="agenda:look" tabindex="0" role="button"><span class="caret"></span>Worth a look <span class="count" id="ag-look-count"></span></h2><div class="list" id="ag-look"></div></div>
+      <div id="ag-later-box"><h2 class="fold" data-fold="agenda:later" tabindex="0" role="button"><span class="caret"></span>Put off with Later <span class="count" id="ag-later-count"></span></h2><div class="list" id="ag-later"></div></div>
     </section>
     <p class="lbempty" id="ag-empty">Nothing is waiting for you.</p>
     <div id="ideas-view" hidden>

@@ -40,6 +40,8 @@ export interface AgendaItem {
   /** Later holds until this changes */
   fingerprint: string;
   action: AgendaAction;
+  /** only on an item put off with Later: when it comes back on its own */
+  laterUntil?: number;
 }
 
 export interface Ask { id: string; projectId: string; text: string; detail?: string; sessionId?: string; createdAt: number; updatedAt: number; doneAt?: number }
@@ -206,11 +208,16 @@ const isLater = (it: AgendaItem, state: AgendaState, now: number): boolean => {
   return !!l && l.until > now && l.fingerprint === it.fingerprint;
 };
 
-/** The list as shown: without items put off for Later, newest first within each level. */
-export function buildAgenda(i: AgendaInputs, state: AgendaState, now: number): { needs: AgendaItem[]; look: AgendaItem[]; count: number } {
-  const shown = allItems(i, state, now).filter((it) => !isLater(it, state, now)).sort((a, b) => b.since - a.since);
+/**
+ * The list as shown, newest first within each level. Items put off with Later leave Needs you and Worth a look but stay
+ * listed under later, soonest back first, so they can be seen and brought back; one that no longer applies is in neither.
+ */
+export function buildAgenda(i: AgendaInputs, state: AgendaState, now: number): { needs: AgendaItem[]; look: AgendaItem[]; later: AgendaItem[]; count: number } {
+  const all = allItems(i, state, now).sort((a, b) => b.since - a.since);
+  const shown = all.filter((it) => !isLater(it, state, now));
+  const later = all.filter((it) => isLater(it, state, now)).map((it) => ({ ...it, laterUntil: state.later[it.key].until })).sort((a, b) => a.laterUntil - b.laterUntil);
   const needs = shown.filter((it) => it.level === 'needs');
-  return { needs, look: shown.filter((it) => it.level === 'look'), count: needs.length };
+  return { needs, look: shown.filter((it) => it.level === 'look'), later, count: needs.length };
 }
 
 // ---------- asks and Later, in <state dir>/agenda.json ----------
@@ -283,6 +290,13 @@ export function putOffLater(stateDir: string, it: AgendaItem, now = Date.now()):
   saveAgendaState(stateDir, s, now);
 }
 
+/** Undoes Later: the item is back in the list at once. */
+export function bringBack(stateDir: string, key: string, now = Date.now()): void {
+  const s = loadAgendaState(stateDir);
+  delete s.later[key];
+  saveAgendaState(stateDir, s, now);
+}
+
 // ---------- reading the sources, at most as often as they are worth reading ----------
 
 /** Where the Agenda reads from. The session parts come from the assistant (assistant.ts) and backup from its module: absent means no such items. */
@@ -306,7 +320,7 @@ export interface AgendaHealth {
   backup?: { ok: boolean };
   outside?: { ok: boolean; error?: string };
 }
-export interface AgendaView { needs: AgendaItem[]; look: AgendaItem[]; count: number; health: AgendaHealth }
+export interface AgendaView { needs: AgendaItem[]; look: AgendaItem[]; later: AgendaItem[]; count: number; health: AgendaHealth }
 
 /** Below this many sessions, having no summary at all is normal. */
 const FEW_SESSIONS = 5;
@@ -356,10 +370,10 @@ export class Agenda {
     return { ...list, health: { ...(sources.sessions ? { sessions: { ok: sessionsReadable(scan), files: scan.files, parsed: scan.parsed, summaries: scan.summaries } } : {}), ...(sources.backup ? { backup: { ok: inputs.backup !== null } } : {}), ...(this.o.sources.outside ? { outside: { ok: !outsideError, ...(outsideError ? { error: outsideError } : {}) } } : {}) } };
   }
 
-  /** The item as currently shown, so nothing can be acted on that the list didn't hand out. */
+  /** The item as currently shown, Later ones included, so nothing can be acted on that the list didn't hand out. */
   async item(projects: AgendaProject[], key: unknown): Promise<AgendaItem | undefined> {
     const v = await this.view(projects);
-    return [...v.needs, ...v.look].find((it) => it.key === key);
+    return [...v.needs, ...v.look, ...v.later].find((it) => it.key === key);
   }
 
   /** Forgets what was read, for after something changed on purpose. */

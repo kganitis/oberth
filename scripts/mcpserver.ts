@@ -73,7 +73,7 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'agenda', title: 'The Agenda', annotations: READ,
-      description: 'Everything waiting for the owner across all projects: Needs you (asks, unanswered questions in live sessions, failed backups) and Worth a look.',
+      description: 'Everything waiting for the owner across all projects: Needs you (asks, unanswered questions in live sessions, failed backups), Worth a look, and what the owner put off with Later.',
       inputSchema: { type: 'object', properties: {} },
       run: () => ops.agenda(ctx),
     },

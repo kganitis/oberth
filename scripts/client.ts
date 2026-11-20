@@ -228,9 +228,14 @@ export async function agenda(ctx: Ctx): Promise<string> {
   };
   section('Needs you', a.needs);
   section('Worth a look', a.look);
+  const later: any[] = a.later ?? [];
+  if (later.length) {
+    out.push(`Put off with Later (${later.length})`);
+    for (const it of later) out.push(`  ${it.where}: ${it.title} (back ${day(it.laterUntil)})`);
+  }
   if (a.health.sessions && !a.health.sessions.ok) out.push("Can't read the assistant's sessions, so this list may be missing items.");
   if (a.health.backup && !a.health.backup.ok) out.push("Can't read the backup log.");
-  if (!a.needs.length && !a.look.length) out.push('Nothing is waiting for you.');
+  if (!a.needs.length && !a.look.length) out.push(later.length ? 'Nothing else is waiting for you.' : 'Nothing is waiting for you.');
   return out.join('\n');
 }
 

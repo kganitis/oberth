@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Api, type Ctx, OberthError, idea, ideaNote, ideas, launch, resolveProject, stop } from '../scripts/client.ts';
+import { type Api, type Ctx, OberthError, agenda, idea, ideaNote, ideas, launch, resolveProject, stop } from '../scripts/client.ts';
 import { createMcp } from '../scripts/mcpserver.ts';
 
 const proj = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, kind: 'app', status: 'stopped', foreign: [], ...extra });
@@ -198,4 +198,10 @@ test('ideas lists the sections, or one project’s ideas', async () => {
   });
   assert.equal(await ideas(ctx(api)), 'New projects:\n  i001  Recipe scaler  (today)\n\nFor existing projects:\n  i002  App: Share card  (1 note, today)\n\nStarted (projects with status idea):\n  travel  from "Workouts"');
   assert.equal(await ideas(ctx(api), 'app'), 'No open ideas for app.');
+});
+
+test('agenda lists what was put off with Later, with when it comes back', async () => {
+  const later = { key: 'git:app:unpushed', where: 'App', title: '1 commit not pushed', laterUntil: Date.parse('2026-11-28T12:00:00Z') };
+  const c = { api: { get: async () => ({ needs: [], look: [], later: [later], count: 0, health: {} }), post: async () => ({}), text: async () => '' } } as unknown as Ctx;
+  assert.equal(await agenda(c), 'Put off with Later (1)\n  App: 1 commit not pushed (back 2026-11-28)\nNothing else is waiting for you.');
 });

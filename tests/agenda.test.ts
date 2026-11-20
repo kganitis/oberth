@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addAsk, Agenda, buildAgenda, cleanAsk, closeAsk, loadAgendaState, notesItem, openAsks, putOffLater, THRESHOLDS, type AgendaInputs, type AgendaState } from '../service/agenda.ts';
+import { addAsk, Agenda, bringBack, buildAgenda, cleanAsk, closeAsk, loadAgendaState, notesItem, openAsks, putOffLater, THRESHOLDS, type AgendaInputs, type AgendaState } from '../service/agenda.ts';
 import type { ClaudeSession } from '../service/claudesessions.ts';
 import type { GitFacts } from '../service/gitinfo.ts';
 
@@ -162,6 +162,33 @@ test('later hides an item until its fingerprint changes or 7 days pass', () => {
   assert.equal(build({ git: git(38) }, s).look.length, 0);
   assert.equal(build({ git: git(39) }, s).look.length, 1);
   assert.equal(build({ git: git(38) }, s, NOW + THRESHOLDS.later + 1).look.length, 1);
+});
+
+test('an item put off with Later stays listed under later, with when it comes back, until it no longer applies', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agenda-'));
+  const git = (ahead: number) => new Map([['app', facts({ ahead, unpushedAt: NOW - 2 * DAY })]]);
+  putOffLater(dir, build({ git: git(38) }).look[0], NOW);
+  const held = build({ git: git(38) }, loadAgendaState(dir), NOW + HOUR);
+  assert.deepEqual([held.look.length, held.later.length, held.later[0].key, held.later[0].laterUntil], [0, 1, 'git:app:unpushed', NOW + THRESHOLDS.later]);
+  // pushed: nothing to bring back
+  assert.deepEqual(build({ git: new Map() }, loadAgendaState(dir)).later, []);
+  // changed: back in the list, no longer under later
+  assert.deepEqual([build({ git: git(39) }, loadAgendaState(dir)).later.length, build({ git: git(39) }, loadAgendaState(dir)).look.length], [0, 1]);
+});
+
+test('later lists the soonest back first, and a held Needs you item does not count', () => {
+  const s: AgendaState = { asks: [], later: { 'session:local_1': { until: NOW + 3 * DAY, fingerprint: 'summary:u1' }, 'git:app:unpushed': { until: NOW + DAY, fingerprint: '2' } } };
+  const a = build({ sessions: [session({ summary: blocked })], git: new Map([['app', facts({ ahead: 2, unpushedAt: NOW - 2 * DAY })]]) }, s);
+  assert.deepEqual([a.count, a.needs.length, a.later.map((it) => it.key)], [0, 0, ['git:app:unpushed', 'session:local_1']]);
+});
+
+test('bringBack undoes Later at once', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agenda-'));
+  const git = new Map([['app', facts({ ahead: 1, unpushedAt: NOW - 2 * DAY })]]);
+  putOffLater(dir, build({ git }).look[0], NOW);
+  bringBack(dir, 'git:app:unpushed', NOW);
+  const a = build({ git }, loadAgendaState(dir));
+  assert.deepEqual([a.look.length, a.later.length], [1, 0]);
 });
 
 test('asks: Needs you, then worth a look after 14 days; an unknown session falls back to the project', () => {

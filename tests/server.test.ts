@@ -543,6 +543,23 @@ test('/api/agenda/later hides an item and refuses one that is not on the list', 
   assert.equal(a.count, 0);
 });
 
+test('/api/agenda lists what was put off with Later, and /api/agenda/back brings it back', async () => {
+  const s = setup({ sources: sessionSource() });
+  const get = async () => JSON.parse((await s.call('GET', '/api/agenda', { 'X-Oberth-Token': TOKEN })).body);
+  // only an item that is held can be brought back
+  assert.equal((await s.post('/api/agenda/back', { key: 'session:local_abc' })).status, 404);
+  assert.equal((await s.post('/api/agenda/later', { key: 'session:local_abc' })).status, 200);
+  const held = await get();
+  assert.deepEqual([held.count, held.later.length, held.later[0].key, typeof held.later[0].laterUntil], [0, 1, 'session:local_abc', 'number']);
+  // a held item still opens
+  assert.equal((await s.post('/api/agenda/open', { key: 'session:local_abc' })).status, 200);
+  assert.equal((await s.post('/api/agenda/back', { key: 'nope' })).status, 404);
+  assert.equal((await s.call('POST', '/api/agenda/back', {}, { key: 'session:local_abc' })).status, 403);
+  assert.equal((await s.post('/api/agenda/back', { key: 'session:local_abc' })).status, 200);
+  const back = await get();
+  assert.deepEqual([back.count, back.later.length], [1, 0]);
+});
+
 test('asks: added, listed, shown on the agenda, closed; bad input refused', async () => {
   const s = setup();
   assert.equal((await s.call('POST', '/api/projects/app/asks', {}, { text: 'x' })).status, 403);

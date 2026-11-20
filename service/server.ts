@@ -8,7 +8,7 @@ import { buildPlan, phoneAvailable } from './commands.ts';
 import { launcherOf } from './launchers.ts';
 import { cleanAbout, loadAbout, saveAbout, STATUSES, LIMITS as ABOUT_LIMITS, type ProjectStatus } from './about.ts';
 import { addIdea, addNote, briefOf, cleanIdea, cleanNote, deleteIdea, dropIdea, editIdea, FOLDER, LIMITS as IDEA_LIMITS, linksOf, loadIdeas, markStarted, restoreIdea, sessionOf, slugOf, viewIdeas, type Idea } from './ideas.ts';
-import { addAsk, cleanAsk, closeAsk, openAsks, putOffLater, type Agenda, type AgendaProject } from './agenda.ts';
+import { addAsk, bringBack, cleanAsk, closeAsk, openAsks, putOffLater, type Agenda, type AgendaProject } from './agenda.ts';
 import type { ActivityLog } from './activity.ts';
 import { buildWeek, lastWeekStart, parseDay } from './week.ts';
 import { buildReview, markReviewSeen, type Review } from './review.ts';
@@ -693,6 +693,12 @@ export function createApp(deps: AppDeps) {
       const it = await agenda().item(agendaProjects(), body.key);
       if (!it) throw new HttpError(404, 'not on the agenda');
       putOffLater(deps.stateDir, it);
+      return json(res, { ok: true });
+    }
+    if (path === '/api/agenda/back') {
+      const it = await agenda().item(agendaProjects(), body.key);
+      if (!it?.laterUntil) throw new HttpError(404, 'not put off with Later');
+      bringBack(deps.stateDir, it.key);
       return json(res, { ok: true });
     }
     if (parts[0] === 'api' && parts[1] === 'agenda' && parts[2] === 'asks' && parts[4] === 'done' && parts.length === 5) {
