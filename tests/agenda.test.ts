@@ -112,9 +112,10 @@ test('fix: git and notes items carry a message for an assistant that asks before
   const git = new Map([['app', facts({ ahead: 2, unpushedAt: NOW - 2 * DAY, changed: 5, changedAt: NOW - 8 * DAY, stashes: 1, stashAt: NOW - DAY })]]);
   const a = build({ git, sessions: [session({ summary: blocked })] });
   const fix = (k: string) => a.look.find((i) => i.key === `git:app:${k}`)!.fix!;
-  assert.match(fix('unpushed'), /2 commits not pushed .*Push only when I say so\.$/);
-  assert.match(fix('uncommitted'), /5 files not committed .*Don't commit or discard anything until I say so\.$/);
-  assert.match(fix('stash'), /1 stash left behind.*Don't apply or drop any until I say so\.$/);
+  assert.match(fix('unpushed'), /2 commits not pushed .*Push only when I say so\./);
+  assert.match(fix('uncommitted'), /5 files not committed .*Don't commit or discard anything until I say so\./);
+  assert.match(fix('stash'), /1 stash left behind.*Don't apply or drop any until I say so\./);
+  for (const k of ['unpushed', 'uncommitted', 'stash']) assert.match(fix(k), /update them with set_about in the same go/, `${k} ends with the About`);
   assert.equal(a.needs[0].fix, undefined, 'a session opens itself');
   const base = { level: 'needs' as const, source: 'outside' as const, projectId: 'app', where: 'App', since: NOW, fingerprint: '1' };
   assert.match(fixFor({ ...base, key: 'outside:site:app', title: 'app.example is down', detail: 'answers 502', action: { kind: 'url', url: 'https://app.example' } })!, /down: app\.example is down \(answers 502\).*before changing or redeploying/);

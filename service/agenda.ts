@@ -213,6 +213,10 @@ export function allItems(i: AgendaInputs, state: AgendaState, now: number): Agen
  * What to ask an assistant for, for an item it can deal with in the project's folder. The person reads it and sends it
  * themselves, so it asks before anything that leaves the Mac (a push, a reply) or can't be undone (a commit, a drop).
  */
+/** Committing is when the notes fall behind, so a git chore ends with them, or the Agenda flags them right after. */
+const ABOUT_TOO = ' Once that is done, read the project\'s About in Oberth and, if its notes no longer say where the work stands and what is next, '
+  + 'update them with set_about in the same go, keeping my own wording where it still holds.';
+
 export function fixFor(it: AgendaItem): string | undefined {
   if (!it.projectId) return undefined;
   const k = it.key;
@@ -223,15 +227,18 @@ export function fixFor(it: AgendaItem): string | undefined {
   }
   if (k.endsWith(':uncommitted')) {
     return `Oberth says ${it.title} in this project for over a week. Look at git status and the diff, and tell me what each change is `
-      + 'and whether it looks finished. Then propose how to commit it (grouping and messages), or what to drop. Don\'t commit or discard anything until I say so.';
+      + 'and whether it looks finished. Then propose how to commit it (grouping and messages), or what to drop. Don\'t commit or discard anything until I say so.'
+      + ABOUT_TOO;
   }
   if (k.endsWith(':unpushed')) {
     return `Oberth says ${it.title} in this project for over a day. Show me what they are (git log @{u}..), check they hold nothing `
-      + 'private or half-done, and tell me whether they are ready to push. Push only when I say so.';
+      + 'private or half-done, and tell me whether they are ready to push. Push only when I say so.'
+      + ABOUT_TOO;
   }
   if (k.endsWith(':stash')) {
     return `Oberth says ${it.title} in this project. List them with what each one changes and when it was made, and tell me whether `
-      + 'it is already in the code, still worth applying, or safe to drop. Don\'t apply or drop any until I say so.';
+      + 'it is already in the code, still worth applying, or safe to drop. Don\'t apply or drop any until I say so.'
+      + ABOUT_TOO;
   }
   if (k.startsWith('outside:site:')) {
     return `Oberth says the live site is down: ${it.title} (${it.detail}). Find out why: the deploy, its logs, and recent changes. `
