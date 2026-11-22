@@ -331,6 +331,7 @@ h2.fold .caret { width: 0; height: 0; border-left: 4px solid currentColor; borde
 #agenda h2 .n { color: var(--d); font-weight: 600; }
 .arow { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto auto; gap: 14px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--soft); }
 .arow:first-child { border-top: none; }
+.arow .mains { display: flex; gap: 6px; justify-content: flex-end; }
 .arow:hover { background: var(--hover); }
 .arow[data-agid] { cursor: pointer; }
 .arow.needs { box-shadow: inset 3px 0 0 var(--amber); }

@@ -695,6 +695,14 @@ export function createApp(deps: AppDeps) {
       putOffLater(deps.stateDir, it);
       return json(res, { ok: true });
     }
+    // the item's own message, written by Oberth (agenda.ts fixFor), never one from the request
+    if (path === '/api/agenda/fix') {
+      const it = await agenda().item(agendaProjects(), body.key);
+      if (!it?.fix || !it.projectId) throw new HttpError(404, 'nothing to fix for that item');
+      if (!assistant?.openNew) throw new HttpError(400, 'no assistant to open');
+      effects.openNewSession(find(it.projectId).dir, it.fix);
+      return json(res, { ok: true });
+    }
     if (path === '/api/agenda/back') {
       const it = await agenda().item(agendaProjects(), body.key);
       if (!it?.laterUntil) throw new HttpError(404, 'not put off with Later');

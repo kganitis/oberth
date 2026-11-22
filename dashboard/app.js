@@ -281,7 +281,8 @@ function agendaRow(it) {
     ${p ? `<img src="${iconSrc(p)}" alt="">` : `<span class="badge">${WARN}</span>`}
     <div><div class="t">${esc(it.title)}</div><div class="p">${esc(it.where)}${held && it.level === 'needs' ? ' · was in Needs you' : ''}${it.detail ? ` · ${esc(it.detail)}` : ''}</div></div>
     ${age}
-    <button class="btn ${needs ? 'go' : ''}" data-ag="open">${esc(mainLabel(it, p))}</button>
+    <span class="mains">${it.fix && AI?.can.openNew ? `<button class="btn" data-ag="fix" title="${esc(`A new ${AI.label} session in ${it.where}, with this typed in for you to read and send:\n\n${it.fix}`)}">Ask ${esc(AI.label)}</button>` : ''}
+    <button class="btn ${needs ? 'go' : ''}" data-ag="open">${esc(mainLabel(it, p))}</button></span>
     <span class="acts">${acts}</span>
   </div>`;
 }
@@ -333,6 +334,7 @@ async function agendaAct(key, what) {
   if (what === 'open') await post('/api/agenda/open', { key });
   if (what === 'later') await post('/api/agenda/later', { key });
   if (what === 'back') await post('/api/agenda/back', { key });
+  if (what === 'fix') await post('/api/agenda/fix', { key });
   if (what === 'done') await post(`/api/agenda/asks/${enc(key.slice('ask:'.length))}/done`);
   await refreshAgenda();
 }

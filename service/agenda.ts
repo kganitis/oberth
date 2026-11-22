@@ -42,6 +42,8 @@ export interface AgendaItem {
   action: AgendaAction;
   /** only on an item put off with Later: when it comes back on its own */
   laterUntil?: number;
+  /** a first message for a new assistant session in the project, for an item an assistant can deal with (fixFor) */
+  fix?: string;
 }
 
 export interface Ask { id: string; projectId: string; text: string; detail?: string; sessionId?: string; createdAt: number; updatedAt: number; doneAt?: number }
@@ -200,7 +202,46 @@ export function allItems(i: AgendaInputs, state: AgendaState, now: number): Agen
     const steps = [backupItem(i.backup, now), stepItem('backup:snapshots', 'Snapshots', i.backup.snapshots, i.backup, now), stepItem('backup:restore', 'Restore check', i.backup.restore, i.backup, now)];
     items.push(...steps.filter((s) => s !== undefined));
   }
-  return items;
+  // copies: the outside items are the checks' own objects
+  return items.map((it) => {
+    const fix = fixFor(it);
+    return fix ? { ...it, fix } : it;
+  });
+}
+
+/**
+ * What to ask an assistant for, for an item it can deal with in the project's folder. The person reads it and sends it
+ * themselves, so it asks before anything that leaves the Mac (a push, a reply) or can't be undone (a commit, a drop).
+ */
+export function fixFor(it: AgendaItem): string | undefined {
+  if (!it.projectId) return undefined;
+  const k = it.key;
+  if (it.source === 'notes') {
+    return `Oberth says this project's About notes are older than the latest work (${it.detail}). Look at what was done since: `
+      + 'the git log since then, and Oberth\'s recap of the project. Then update the About with set_about: the description and status '
+      + 'if they changed, and notes on where the work was left and what is next. Keep my own wording where it still holds, and tell me what you changed.';
+  }
+  if (k.endsWith(':uncommitted')) {
+    return `Oberth says ${it.title} in this project for over a week. Look at git status and the diff, and tell me what each change is `
+      + 'and whether it looks finished. Then propose how to commit it (grouping and messages), or what to drop. Don\'t commit or discard anything until I say so.';
+  }
+  if (k.endsWith(':unpushed')) {
+    return `Oberth says ${it.title} in this project for over a day. Show me what they are (git log @{u}..), check they hold nothing `
+      + 'private or half-done, and tell me whether they are ready to push. Push only when I say so.';
+  }
+  if (k.endsWith(':stash')) {
+    return `Oberth says ${it.title} in this project. List them with what each one changes and when it was made, and tell me whether `
+      + 'it is already in the code, still worth applying, or safe to drop. Don\'t apply or drop any until I say so.';
+  }
+  if (k.startsWith('outside:site:')) {
+    return `Oberth says the live site is down: ${it.title} (${it.detail}). Find out why: the deploy, its logs, and recent changes. `
+      + 'Tell me what you find before changing or redeploying anything.';
+  }
+  if (it.source === 'outside' && it.action.kind === 'url' && /#\d+$/.test(k)) {
+    return `Someone is waiting on this project's GitHub: ${it.detail}, "${it.title}" (${it.action.url}). Read it with its comments `
+      + '(gh can), check it against the code, and draft a reply, and a fix if it needs one. Don\'t post anything or push until I say so.';
+  }
+  return undefined;
 }
 
 const isLater = (it: AgendaItem, state: AgendaState, now: number): boolean => {

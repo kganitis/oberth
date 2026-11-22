@@ -560,6 +560,25 @@ test('/api/agenda lists what was put off with Later, and /api/agenda/back brings
   assert.deepEqual([back.count, back.later.length], [1, 0]);
 });
 
+test('/api/agenda/fix opens a new assistant session with the item\'s own message; only for an item that has one', async () => {
+  const s = setup({ sources: () => ({ git: async () => ({ ahead: 0, changed: 3, changedAt: Date.now() - 8 * 86_400_000, stashes: 0 }) }) });
+  const a = JSON.parse((await s.call('GET', '/api/agenda', { 'X-Oberth-Token': TOKEN })).body);
+  const it = a.look.find((x: any) => x.key === 'git:app:uncommitted');
+  assert.match(it.fix, /3 files not committed.*Don't commit or discard anything until I say so/);
+  assert.equal((await s.call('POST', '/api/agenda/fix', {}, { key: it.key })).status, 403);
+  assert.equal((await s.post('/api/agenda/fix', { key: 'nope' })).status, 404);
+  assert.equal((await s.post('/api/agenda/fix', { key: it.key, prompt: 'rm -rf' })).status, 200);
+  assert.deepEqual(s.claude, [`new ${s.dir} :: ${it.fix}`]);
+});
+
+test('/api/agenda/fix is refused for an item with nothing to fix, and without an assistant', async () => {
+  const s = setup({ sources: sessionSource() });
+  assert.equal((await s.post('/api/agenda/fix', { key: 'session:local_abc' })).status, 404);
+  const n = setup({ noAssistant: true, sources: () => ({ git: async () => ({ ahead: 0, changed: 1, changedAt: Date.now() - 8 * 86_400_000, stashes: 0 }) }) });
+  assert.equal((await n.post('/api/agenda/fix', { key: 'git:app:uncommitted' })).status, 400);
+  assert.deepEqual(n.claude, []);
+});
+
 test('asks: added, listed, shown on the agenda, closed; bad input refused', async () => {
   const s = setup();
   assert.equal((await s.call('POST', '/api/projects/app/asks', {}, { text: 'x' })).status, 403);

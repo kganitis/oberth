@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addAsk, Agenda, bringBack, buildAgenda, cleanAsk, closeAsk, loadAgendaState, notesItem, openAsks, putOffLater, THRESHOLDS, type AgendaInputs, type AgendaState } from '../service/agenda.ts';
+import { addAsk, Agenda, bringBack, buildAgenda, cleanAsk, closeAsk, fixFor, loadAgendaState, notesItem, openAsks, putOffLater, THRESHOLDS, type AgendaInputs, type AgendaState } from '../service/agenda.ts';
 import type { ClaudeSession } from '../service/claudesessions.ts';
 import type { GitFacts } from '../service/gitinfo.ts';
 
@@ -106,6 +106,22 @@ test('git: unpushed over a day, uncommitted over 7 days, any stash; all only wor
   assert.deepEqual(a.look.map((i) => i.title), ['38 commits not pushed', '5 files not committed', '1 stash left behind']);
   assert.equal(a.look[0].key, 'git:app:unpushed');
   assert.deepEqual(a.look[0].action, { kind: 'tab', tab: 'git' });
+});
+
+test('fix: git and notes items carry a message for an assistant that asks before anything lasting; others carry none', () => {
+  const git = new Map([['app', facts({ ahead: 2, unpushedAt: NOW - 2 * DAY, changed: 5, changedAt: NOW - 8 * DAY, stashes: 1, stashAt: NOW - DAY })]]);
+  const a = build({ git, sessions: [session({ summary: blocked })] });
+  const fix = (k: string) => a.look.find((i) => i.key === `git:app:${k}`)!.fix!;
+  assert.match(fix('unpushed'), /2 commits not pushed .*Push only when I say so\.$/);
+  assert.match(fix('uncommitted'), /5 files not committed .*Don't commit or discard anything until I say so\.$/);
+  assert.match(fix('stash'), /1 stash left behind.*Don't apply or drop any until I say so\.$/);
+  assert.equal(a.needs[0].fix, undefined, 'a session opens itself');
+  const base = { level: 'needs' as const, source: 'outside' as const, projectId: 'app', where: 'App', since: NOW, fingerprint: '1' };
+  assert.match(fixFor({ ...base, key: 'outside:site:app', title: 'app.example is down', detail: 'answers 502', action: { kind: 'url', url: 'https://app.example' } })!, /down: app\.example is down \(answers 502\).*before changing or redeploying/);
+  assert.match(fixFor({ ...base, key: 'outside:me/app#4', title: 'Crash', detail: 'Issue #4 from sam', action: { kind: 'url', url: 'https://github.com/me/app/issues/4' } })!, /Issue #4 from sam, "Crash" \(https:\/\/github\.com\/me\/app\/issues\/4\).*Don't post anything/);
+  assert.match(fixFor({ ...base, level: 'look', source: 'notes', key: 'notes:app', title: 'About notes are older than the latest work', detail: 'Saved 1 Nov, then 3 commits', action: { kind: 'tab', tab: 'about' } })!, /\(Saved 1 Nov, then 3 commits\).*set_about.*Keep my own wording/);
+  assert.equal(fixFor({ ...base, key: 'outside:growth:app', title: '2 new stars this week', action: { kind: 'url', url: 'https://github.com/me/app' } }), undefined);
+  assert.equal(fixFor({ ...base, key: 'backup', projectId: undefined, title: 'x', action: { kind: 'backup-log' } }), undefined);
 });
 
 test('git: work in progress makes no item', () => {
