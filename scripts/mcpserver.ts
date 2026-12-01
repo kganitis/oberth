@@ -49,7 +49,7 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'project', title: 'Show a project', annotations: READ,
-      description: "What Oberth knows about one project: folder, kind, the command that starts it, state and URL, live site, stack, deploy target, its About (description, status, released, next), how released work is doing outside (GitHub stars, forks and issues from others, PyPI downloads, whether the live site is up), open asks, and anything that would make a launch fail (out-of-date dependencies, Python packages missing from its venv, the wrong Node version, a missing tool, a taken port).",
+      description: "What Oberth knows about one project: folder, kind, the command that starts it, state and URL, live site, which of its name, live site and own-port setting are set in config.json (set_settings changes them), stack, deploy target, its About (description, status, released, next), how released work is doing outside (GitHub stars, forks and issues from others, PyPI downloads, whether the live site is up), open asks, and anything that would make a launch fail (out-of-date dependencies, Python packages missing from its venv, the wrong Node version, a missing tool, a taken port).",
       inputSchema: { type: 'object', properties: { project } },
       run: (a) => ops.show(ctx, a.project),
     },

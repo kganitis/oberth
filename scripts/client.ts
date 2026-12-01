@@ -164,9 +164,14 @@ export async function show(ctx: Ctx, arg?: string): Promise<string> {
   ]);
   const a = about.about ?? {};
   const f = about.facts ?? {};
+  // config.json's settings (oberth settings, set_settings, the drawer): say which values come from there
+  const st = info.settings ?? {};
+  const set = ' (set in config.json)';
   const rows: [string, unknown][] = [
-    ['id', p.id], ['name', p.name], ['folder', info.folder], ['kind', p.kind], ['starts with', p.kind === 'library' ? '(nothing: no dev server)' : info.command],
-    ['status', p.status + (p.url ? ` · ${whereAt(p, p.url)}` : '')], ['address', p.address], ['live site', info.liveUrl], ['stack', (f.stack ?? []).join(', ')], ['ships to', f.deploy],
+    ['id', p.id], ['name', p.name + (st.name ? set : '')], ['folder', info.folder], ['kind', p.kind], ['starts with', p.kind === 'library' ? '(nothing: no dev server)' : info.command],
+    ['status', p.status + (p.url ? ` · ${whereAt(p, p.url)}` : '')], ['address', p.address],
+    ['opens at', st.openPort ? `its own port${set}` : undefined],
+    ['live site', info.liveUrl && info.liveUrl + (st.liveUrl ? set : ' (found by Oberth)')], ['stack', (f.stack ?? []).join(', ')], ['ships to', f.deploy],
     ['hidden', p.hidden || undefined], ['pinned', p.pinned || undefined],
     ['description', a.description], ['about status', a.status], ['released', a.released ? a.releasedWhere ?? 'yes' : undefined], ['next', a.notes],
   ];
@@ -182,6 +187,7 @@ export async function show(ctx: Ctx, arg?: string): Promise<string> {
   if (asks.length) out.push('', 'Open asks:', formatAsks(asks));
   const miss = missingAbout(a);
   if (miss.length) out.push('', `About is missing: ${miss.join(', ')}. Set them with: oberth about ${p.id} --description … --status …`);
+  if (st.editable) out.push('', `Name, live site and opening on its own port: oberth settings ${p.id} (the set_settings tool).`);
   return out.join('\n');
 }
 

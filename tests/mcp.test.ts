@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Api, type Ctx, OberthError, agenda, idea, ideaNote, ideas, launch, resolveProject, setSettings, settings, stop } from '../scripts/client.ts';
+import { type Api, type Ctx, OberthError, agenda, idea, ideaNote, ideas, launch, resolveProject, setSettings, settings, show, stop } from '../scripts/client.ts';
 import { createMcp } from '../scripts/mcpserver.ts';
 
 const proj = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, kind: 'app', status: 'stopped', foreign: [], ...extra });
@@ -178,6 +178,28 @@ test('settings: only the fields given change, empty goes back to what Oberth fin
   assert.deepEqual(posts.at(-1), ['/api/projects/app/settings', { name: '', openPort: false }]);
   info.settings = { editable: false };
   await assert.rejects(setSettings(ctx(api), 'app', { name: 'X' }), /can't save project settings/);
+});
+
+test('show (and the project tool) says which name, live site and port setting come from config.json', async () => {
+  const { ctx } = devTree();
+  const routes: Record<string, unknown> = {
+    '/api/projects': [proj('app', { name: 'Shiny', address: 'http://shiny.localhost:7700/' })],
+    '/api/projects/app/info': { folder: '~/Dev/app', command: 'npm run dev', liveUrl: 'https://shiny.example', settings: { name: 'Shiny', liveUrl: 'https://shiny.example', openPort: true, editable: true } },
+    '/api/projects/app/about': { about: { description: 'd', status: 'active' } }, '/api/projects/app/asks': [],
+  };
+  const out = await show(ctx(fakeApi(routes)), 'app');
+  assert.match(out, /^name\s+Shiny \(set in config\.json\)$/m);
+  assert.match(out, /^opens at\s+its own port \(set in config\.json\)$/m);
+  assert.match(out, /^live site\s+https:\/\/shiny\.example \(set in config\.json\)$/m);
+  assert.match(out, /oberth settings app \(the set_settings tool\)/);
+  const tool: any = await createMcp(ctx(fakeApi(routes)), '1', () => {})(rpc(1, 'tools/call', { name: 'project', arguments: { project: 'app' } }));
+  assert.equal(tool.result.content[0].text, out);
+
+  routes['/api/projects/app/info'] = { folder: '~/Dev/app', command: 'npm run dev', liveUrl: 'https://found.example', settings: { editable: true } };
+  const plain = await show(ctx(fakeApi(routes)), 'app');
+  assert.match(plain, /^name\s+Shiny$/m);
+  assert.doesNotMatch(plain, /^opens at/m);
+  assert.match(plain, /^live site\s+https:\/\/found\.example \(found by Oberth\)$/m);
 });
 
 test('set_settings: with no fields it shows them, with some it saves', async () => {
