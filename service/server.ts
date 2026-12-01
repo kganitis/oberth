@@ -497,7 +497,7 @@ export function createApp(deps: AppDeps) {
       if (path === '/api/projects') return json(res, await views(url.searchParams.get('live') === '1'));
       if (path === '/api/activity') {
         // this route needs no token, so session titles stay out of it
-        const all = (deps.activity?.today() ?? []).filter((e) => e.kind !== 'session' && e.kind !== 'idea' && e.kind !== 'usage').sort((a, b) => b.at - a.at).slice(0, 60);
+        const all = (deps.activity?.today() ?? []).filter((e) => e.kind !== 'session' && e.kind !== 'idea' && e.kind !== 'usage' && e.kind !== 'change').sort((a, b) => b.at - a.at).slice(0, 60);
         return json(res, all);
       }
       if ((path === '/api/logbook/week' || path === '/api/review') && !on('logbook')) throw offError('logbook');

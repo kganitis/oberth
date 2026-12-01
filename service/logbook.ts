@@ -11,13 +11,16 @@ import { addTokens, costOf, noTokens, tokensOf, totalTokens, type Tokens } from 
 const COMMIT_WINDOW_MS = 90 * 86_400_000;
 /** A longer silence inside a turn is time away (a question waiting, a laptop asleep), not work. */
 const AWAY_MS = 5 * 60_000;
-/** Bumped when turns start carrying something new, so older offsets are dropped and transcripts read again (2: usage). */
-const USAGE_VERSION = 2;
+/** Bumped when turns start carrying something new, so older offsets are dropped and transcripts read again (2: usage, 3: changed). */
+const USAGE_VERSION = 3;
 /** A transcript this quiet has finished its last turn, even with no next prompt to show it. */
 const QUIET_MS = 10 * 60_000;
 
-/** One prompt from the owner and all that followed it, with the tokens its responses used (subagents' included). */
-export interface Turn { key: string; at: number; ms: number; usage?: TurnUsage }
+/**
+ * One prompt from the owner and all that followed it, with the tokens its responses used (subagents' included).
+ * `changed`: the turn changed the project (see changesProject); absent when it didn't, or nothing showed it.
+ */
+export interface Turn { key: string; at: number; ms: number; usage?: TurnUsage; changed?: true }
 /** usd: at API prices, for the models with a known price; unpriced: tokens of models without one */
 export interface TurnUsage { tokens: Tokens; usd: number; unpriced: number; models: string[] }
 
@@ -55,6 +58,26 @@ export function isPrompt(e: any): boolean {
   return Array.isArray(c) && c.some((b) => b?.type === 'text') && !c.some((b) => b?.type === 'tool_result');
 }
 
+const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+/** `git commit`, after a separator or at the start, with only `-c name=value` options before it (`-C` names another repository). */
+const GIT_COMMIT = /(?:^|[\s;&|(])git(?:\s+-c\s+\S+)*\s+commit(?:\s|$)/m;
+
+/**
+ * Whether a tool call, if it succeeds, changes the project the session runs in: an edit tool writing to a file
+ * under the session's folder (`cwd`), or a shell command that makes a git commit. Erring towards no: other shell
+ * commands that write, files outside the folder (memory, scratch space), subagents' edits and Oberth's own tools
+ * (set_about and the rest) don't count.
+ */
+export function changesProject(block: any, cwd: unknown): boolean {
+  if (block?.type !== 'tool_use' || typeof block.id !== 'string') return false;
+  const input = block.input;
+  if (EDIT_TOOLS.has(block.name)) {
+    const file = input?.file_path ?? input?.notebook_path;
+    return typeof file === 'string' && typeof cwd === 'string' && cwd.length > 1 && file.startsWith(cwd.replace(/\/+$/, '') + '/');
+  }
+  return block.name === 'Bash' && typeof input?.command === 'string' && GIT_COMMIT.test(input.command);
+}
+
 /**
  * The finished turns in part of a transcript, which must start at a line's start. `consumed` is how many bytes
  * were dealt with: an unfinished turn is left unconsumed, to be read again whole. `final` says the last turn has
@@ -64,8 +87,10 @@ export function readTurns(buf: Buffer, final: boolean): { turns: Turn[]; consume
   const turns: Turn[] = [];
   let key = '', times: number[] = [], from = -1, title: string | undefined;
   let usage = new Map<string, { model: string; tokens: Tokens }>();
+  // calls that would change the project, until their results show whether they succeeded
+  let pending = new Set<string>(), changed = false;
   const close = () => {
-    if (from >= 0) { const u = usageOf(usage); turns.push({ key, at: times[0], ms: activeMs(times), ...(u ? { usage: u } : {}) }); }
+    if (from >= 0) { const u = usageOf(usage); turns.push({ key, at: times[0], ms: activeMs(times), ...(u ? { usage: u } : {}), ...(changed ? { changed: true as const } : {}) }); }
     from = -1;
   };
   let pos = 0;
@@ -75,10 +100,16 @@ export function readTurns(buf: Buffer, final: boolean): { turns: Turn[]; consume
     if (e?.type === 'custom-title' && typeof e.customTitle === 'string' && e.customTitle) title = e.customTitle;
     const at = typeof e?.timestamp === 'string' ? Date.parse(e.timestamp) : NaN;
     if (Number.isNaN(at)) continue;
-    if (isPrompt(e)) { close(); key = e.uuid; times = [at]; from = pos; usage = new Map(); } else if (from >= 0) {
+    if (isPrompt(e)) { close(); key = e.uuid; times = [at]; from = pos; usage = new Map(); pending = new Set(); changed = false; } else if (from >= 0) {
       times.push(at);
       const m = e?.type === 'assistant' ? e.message : undefined;
       if (m?.usage && typeof m.model === 'string' && m.model !== '<synthetic>') usage.set(String(m.id ?? `${pos}`), { model: m.model, tokens: tokensOf(m.usage) });
+      const content = e?.message?.content;
+      if (Array.isArray(content)) for (const b of content) {
+        if (m && !e.isSidechain && changesProject(b, e.cwd)) pending.add(b.id);
+        // a failed edit or commit (nothing to commit, a hook refusing it) comes back as an error
+        else if (e.type === 'user' && b?.type === 'tool_result' && pending.has(b.tool_use_id) && b.is_error !== true) changed = true;
+      }
     }
   }
   if (final) { close(); return { turns, consumed: pos, title }; }
@@ -200,6 +231,8 @@ export class Logbook {
       this.o.log.addOnce({ at: t.at, id, kind: 'session', text, sessionId: s?.id, ms: t.ms, key: t.key });
       // a separate event, so turns recorded before tokens were counted get theirs by reading again (see USAGE_VERSION)
       const u = t.usage;
+      // also its own event, for the same reason: the Agenda counts only turns that changed the project as work
+      if (t.changed) this.o.log.addOnce({ at: t.at, id, kind: 'change', text, sessionId: s?.id, key: `c:${t.key}` });
       if (u) this.o.log.addOnce({ at: t.at, id, kind: 'usage', text: u.models.join(', '), sessionId: s?.id, key: `u:${t.key}`, tokens: u.tokens, ...(u.unpriced === 0 || u.usd ? { usd: Math.round(u.usd * 1e6) / 1e6 } : {}) });
     }
     if (consumed) {

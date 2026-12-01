@@ -73,6 +73,36 @@ test('readTurns: a line still being written and a damaged one are passed over', 
   assert.equal(consumed, Buffer.byteLength(whole));
 });
 
+const CWD = '/dev/app';
+const call = (at: number, id: string, name: string, input: object, extra: object = {}) => JSON.stringify({ type: 'assistant', uuid: `a${id}`, timestamp: iso(at), cwd: CWD, message: { content: [{ type: 'tool_use', id, name, input }] }, ...extra }) + '\n';
+const result = (at: number, id: string, isError = false) => JSON.stringify({ type: 'user', uuid: `r${id}`, timestamp: iso(at), cwd: CWD, message: { content: [{ type: 'tool_result', tool_use_id: id, ...(isError ? { is_error: true } : {}) }] } }) + '\n';
+const changedOf = (lines: string) => readTurns(Buffer.from(prompt('p1', min(0)) + lines), true).turns[0].changed;
+
+test('readTurns: a turn that only read, chatted or updated the About did not change the project', () => {
+  assert.equal(changedOf(reply(min(1))), undefined, 'a plain chat');
+  assert.equal(changedOf(call(min(1), 'r1', 'Read', { file_path: `${CWD}/a.ts` }) + result(min(1), 'r1')
+    + call(min(2), 'b1', 'Bash', { command: 'git status && git log --oneline -5' }) + result(min(2), 'b1')), undefined, 'reading files and git');
+  assert.equal(changedOf(call(min(1), 's1', 'mcp__oberth__set_about', { notes: 'where it was left' }) + result(min(1), 's1')
+    + call(min(2), 's2', 'Bash', { command: 'node ~/Dev/oberth/scripts/oberth.ts about --notes "x"' }) + result(min(2), 's2')), undefined, 'set_about, by tool or CLI');
+  assert.equal(changedOf(call(min(1), 'w1', 'Write', { file_path: '/Users/me/.claude/projects/x/memory/a.md', content: '' }) + result(min(1), 'w1')), undefined, 'a file outside the project');
+  assert.equal(changedOf(call(min(1), 'e1', 'Edit', { file_path: `${CWD}/a.ts` }) + result(min(1), 'e1', true)), undefined, 'an edit that failed');
+  assert.equal(changedOf(call(min(1), 'c1', 'Bash', { command: 'git commit -m "x"' }) + result(min(1), 'c1', true)), undefined, 'nothing to commit');
+  assert.equal(changedOf(call(min(1), 'c2', 'Bash', { command: 'git -C ../other commit -m "x"' }) + result(min(1), 'c2')), undefined, 'a commit in another repository');
+  assert.equal(changedOf(call(min(1), 'e2', 'Edit', { file_path: `${CWD}/a.ts` })), undefined, 'an edit still waiting for permission');
+  assert.equal(changedOf(call(min(1), 'e3', 'Edit', { file_path: `${CWD}/a.ts` }, { isSidechain: true }) + result(min(1), 'e3')), undefined, "a subagent's edit");
+});
+
+test('readTurns: a turn that edited the project or committed changed it', () => {
+  assert.equal(changedOf(call(min(1), 'e1', 'Edit', { file_path: `${CWD}/src/a.ts` }) + result(min(2), 'e1')), true, 'an edit');
+  assert.equal(changedOf(call(min(1), 'w1', 'Write', { file_path: `${CWD}/new.md` }) + result(min(1), 'w1')), true, 'a new file');
+  assert.equal(changedOf(call(min(1), 'n1', 'NotebookEdit', { notebook_path: `${CWD}/a.ipynb` }) + result(min(1), 'n1')), true, 'a notebook');
+  assert.equal(changedOf(call(min(1), 'c1', 'Bash', { command: 'git add -A && git commit -m "$(cat <<\'EOF\'\nx\nEOF\n)"' }) + result(min(1), 'c1')), true, 'a commit');
+  assert.equal(changedOf(call(min(1), 'c2', 'Bash', { command: 'git -c core.hooksPath=/dev/null commit --amend --no-edit' }) + result(min(1), 'c2')), true, 'a commit with -c options');
+  const [first, second] = readTurns(Buffer.from(prompt('p1', min(0)) + call(min(1), 'e1', 'Edit', { file_path: `${CWD}/a.ts` }) + result(min(1), 'e1')
+    + prompt('p2', min(10)) + reply(min(11))), true).turns;
+  assert.deepEqual([first.changed, second.changed], [true, undefined], 'each turn on its own');
+});
+
 function world(now: { at: number }) {
   const stateDir = mkdtempSync(join(tmpdir(), 'lb-state-'));
   const root = mkdtempSync(join(tmpdir(), 'lb-tr-'));
@@ -190,5 +220,20 @@ test('usage: recorded as its own event per turn; offsets from before usage was c
   const u = events.find((e) => e.kind === 'usage')!;
   assert.deepEqual([u.key, u.usd, u.text, u.id], ['u:p1', 4, 'claude-opus-5-5', 'app']);
   // the new offsets carry the version, so the next start reads only what is new
-  assert.equal(JSON.parse(readFileSync(join(w.stateDir, 'logbook.json'), 'utf8')).version, 2);
+  assert.equal(JSON.parse(readFileSync(join(w.stateDir, 'logbook.json'), 'utf8')).version, 3);
+});
+
+test('change: a turn that changed the project is recorded as its own event, and only those count as work since the notes', async () => {
+  const now = { at: min(60) };
+  const w = world(now);
+  const edit = JSON.stringify({ type: 'assistant', uuid: 'a1', timestamp: iso(min(11)), cwd: w.dir, message: { content: [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: join(w.dir, 'a.ts') } }] } }) + '\n';
+  const done = JSON.stringify({ type: 'user', uuid: 'r1', timestamp: iso(min(12)), cwd: w.dir, message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] } }) + '\n';
+  writeFileSync(w.transcript, prompt('p1', min(0)) + reply(min(2)) + prompt('p2', min(10)) + edit + done);
+  quiet(w.transcript, min(12));
+  await new Logbook(w.options).tick();
+  const changes = w.log.onDay(T0).filter((e) => e.kind === 'change');
+  assert.deepEqual(changes.map((e) => [e.key, e.id]), [['c:p2', 'app']]);
+  assert.deepEqual(w.log.workSince('app', min(-1)), { lastAt: min(12), commits: 0, turns: 1 }, 'the chat turn is not work');
+  assert.deepEqual(new ActivityLog(w.stateDir, () => now.at).workSince('app', min(-1)), { lastAt: min(12), commits: 0, turns: 1 }, 'and after a restart');
+  assert.equal(w.log.workSince('app', min(12)), undefined);
 });

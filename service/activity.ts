@@ -2,8 +2,8 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync } from
 import { join } from 'node:path';
 import type { Tokens } from './pricing.ts';
 
-export type ActivityKind = 'launch' | 'ready' | 'failed' | 'crashed' | 'stopped' | 'script' | 'commit' | 'session' | 'idea' | 'usage';
-/** What was done on a project after some moment. */
+export type ActivityKind = 'launch' | 'ready' | 'failed' | 'crashed' | 'stopped' | 'script' | 'commit' | 'session' | 'idea' | 'usage' | 'change';
+/** What was done on a project after some moment: commits, and Claude turns that changed it. */
 export interface WorkSince { lastAt: number; commits: number; turns: number }
 const isWork = (e: Activity): boolean => e.kind === 'commit' || e.kind === 'session';
 
@@ -34,6 +34,8 @@ export class ActivityLog {
   private keys = new Map<string, Set<string>>();
   /** when each project's commits and Claude turns happened, read from the files once and kept up by append */
   private work?: Map<string, Activity[]>;
+  /** keys of the turns that changed their project (`change` events name them `c:<turn key>`) */
+  private changed = new Set<string>();
 
   constructor(stateDir: string, now: () => number = Date.now) {
     this.now = now;
@@ -77,12 +79,17 @@ export class ActivityLog {
     try { return readdirSync(this.dir).filter((f) => DAY_FILE.test(f)).sort()[0]?.slice(0, 10); } catch { return undefined; }
   }
 
-  /** Commits and Claude turns of a project after a moment; undefined when there were none. A turn counts from when it ended. */
+  /**
+   * Commits, and Claude turns that changed the project (edited its files or committed; see changesProject), after
+   * a moment; undefined when there were none. A turn counts from when it ended. Reading, chatting and updating the
+   * About are not work here.
+   */
   workSince(id: string, since: number): WorkSince | undefined {
     const out: WorkSince = { lastAt: 0, commits: 0, turns: 0 };
     for (const e of this.loadWork().get(id) ?? []) {
       const end = e.at + (e.ms ?? 0);
       if (end <= since) continue;
+      if (e.kind === 'session' && !this.changed.has(`c:${e.key}`)) continue;
       out.lastAt = Math.max(out.lastAt, end);
       if (e.kind === 'commit') out.commits++; else out.turns++;
     }
@@ -102,7 +109,9 @@ export class ActivityLog {
   }
 
   private noteWork(e: Activity): void {
-    if (!this.work || !isWork(e)) return;
+    if (!this.work) return;
+    if (e.kind === 'change' && e.key) this.changed.add(e.key);
+    if (!isWork(e)) return;
     const list = this.work.get(e.id);
     if (list) list.push(e); else this.work.set(e.id, [e]);
   }

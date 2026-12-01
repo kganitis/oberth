@@ -79,11 +79,13 @@ test('addOnce records an event once, across restarts', () => {
   assert.equal(a.onDay(nov(2, 0)).length, 1);
 });
 
-test('workSince counts commits and turns after a moment, from disk and as they arrive', () => {
+test('workSince counts commits and turns that changed the project after a moment, from disk and as they arrive', () => {
   const dir = mkdtempSync(join(tmpdir(), 'act-'));
   const a = new ActivityLog(dir, () => nov(5, 9));
   a.addOnce({ at: nov(2, 10), id: 'p', kind: 'commit', text: 'old', key: 'c1' });
   a.addOnce({ at: nov(3, 10), id: 'p', kind: 'session', text: 'S', ms: 3_600_000, key: 't1' });
+  a.addOnce({ at: nov(3, 10), id: 'p', kind: 'change', text: 'S', key: 'c:t1' });
+  a.addOnce({ at: nov(3, 12), id: 'p', kind: 'session', text: 'Just a chat', ms: 60_000, key: 't2' });
   a.add({ id: 'p', kind: 'launch', text: 'launched' });
   const b = new ActivityLog(dir, () => nov(5, 9));
   assert.deepEqual(b.workSince('p', nov(3, 0)), { lastAt: nov(3, 11), commits: 0, turns: 1 });
@@ -91,4 +93,8 @@ test('workSince counts commits and turns after a moment, from disk and as they a
   assert.equal(b.workSince('other', 0), undefined);
   b.addOnce({ at: nov(4, 10), id: 'p', kind: 'commit', text: 'new', key: 'c2' });
   assert.deepEqual(b.workSince('p', nov(3, 0)), { lastAt: nov(4, 10), commits: 1, turns: 1 });
+  b.addOnce({ at: nov(4, 12), id: 'p', kind: 'session', text: 'S', key: 't3' });
+  b.addOnce({ at: nov(4, 12), id: 'p', kind: 'change', text: 'S', key: 'c:t3' });
+  assert.deepEqual(b.workSince('p', nov(3, 0)), { lastAt: nov(4, 12), commits: 1, turns: 2 }, 'a turn whose change arrives after it');
+  assert.equal(b.workOf('p').filter((e) => e.kind === 'session').length, 3, 'workOf still has every turn');
 });
