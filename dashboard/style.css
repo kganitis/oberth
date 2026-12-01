@@ -304,7 +304,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; border: 1px solid var(-
 .about-form label.check { flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; padding-bottom: 7px; }
 .about-form label.where { flex: 1; }
 .about-form .hint { margin-top: -6px; }
-.filters { gap: 6px; }
+.filters { gap: 8px 16px; flex-wrap: wrap; } /* wraps when the drawer narrows it, at any window size */
 
 /* status menu, opened from a status or Released chip */
 button.chip { border: none; cursor: pointer; }

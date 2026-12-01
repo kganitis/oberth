@@ -1,9 +1,9 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/oberth-lockup-on-dark.svg"><img src="docs/logo/oberth-lockup.svg" alt="Oberth" width="360"></picture></p>
+<p align="center"><img src="docs/logo/oberth-emblem.svg" alt="" width="128"><br><br><picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/oberth-lockup-on-dark.svg"><img src="docs/logo/oberth-lockup.svg" alt="Oberth, Dev Project Console" width="360"></picture></p>
 
 <p align="center"><b>A local console for every project on your Mac.</b><br>
 Start and stop dev servers, see what is running and what is waiting for you, and pick work back up where you left it.</p>
 
-<p align="center"><img src="docs/screenshots/dashboard.png" alt="The Oberth dashboard: projects grouped by kind, one running, an ask from an agent under Needs you" width="900"></p>
+<p align="center"><img src="docs/screenshots/dashboard.png" alt="The Oberth dashboard: projects grouped by kind, two running, an ask from an agent under Needs you" width="900"></p>
 
 If you keep a folder full of side projects, you know the routine: which one was I on, how does this one start again, which port did it take, what did I leave half done. Oberth answers those from one page on `127.0.0.1` and a menu bar item, and it gives your coding agents the same view through a command-line client and an MCP server.
 
@@ -25,8 +25,8 @@ Everything except the launcher can be turned off, and the assistant features wor
 
 <table>
 <tr>
-<td><img src="docs/screenshots/drawer.png" alt="A project's drawer with its About tab and Where was I card"></td>
-<td><img src="docs/screenshots/logbook.png" alt="The Logbook: a week of commits and sessions by day and by project"></td>
+<td><img src="docs/screenshots/drawer.png" alt="A project's drawer open beside the project list, on its About tab"></td>
+<td><img src="docs/screenshots/logbook.png" alt="The Logbook: this week's commits and launches by day and by project"></td>
 </tr>
 </table>
 
