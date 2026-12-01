@@ -48,7 +48,7 @@ let filter = 'all'; // Output tab: 'all' lines or 'errors' only
 // Grouping and order of the stopped projects (Running stays on top, Hidden at the bottom), remembered like the filter.
 const GROUPINGS = {
   kind: { label: 'Kind', of: (p) => (p.kind === 'site' ? 'sites' : p.kind === 'library' ? 'libraries' : 'apps'),
-    groups: { apps: 'Apps', sites: 'Sites', libraries: 'Libraries and tools · no dev server' } },
+    groups: { apps: 'Apps', sites: 'Sites', libraries: 'Libraries and tools (no dev server)' } },
   // no status counts as active, as in the status filter
   status: { label: 'Status', of: (p) => p.about?.status ?? 'active',
     groups: { active: 'Active', paused: 'Paused', finished: 'Finished', idea: 'Ideas' } },
@@ -75,6 +75,12 @@ const folded = new Set((() => { try { return JSON.parse(store.get('folded') ?? '
 const ordered = (list) => [...list].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || SORTS[sortBy].cmp(a, b));
 // Running and Hidden are fixed sections: always most recent first, no pins
 const byRecent = (list) => [...list].sort(SORTS.recent.cmp);
+const FILTER_WORDS = { all: 'Show all projects', active: 'Show active projects', paused: 'Show paused projects', finished: 'Show finished projects', idea: 'Show projects that are still ideas', released: 'Show released projects', todo: 'Show projects with something to do' };
+function setFilter(k) {
+  statusFilter = k; store.set('sfilter', k);
+  if (location.hash) { history.pushState(null, '', '/'); applyView(); }
+  render();
+}
 function setView(group, sort) {
   if (group && GROUPINGS[group]) { groupBy = group; store.set('group', group); }
   if (sort && SORTS[sort]) { sortBy = sort; store.set('sort', sort); }
@@ -113,17 +119,28 @@ if (SETUP.problems?.length) {
   $('#banners').append(b);
 }
 
+// Times read as words while they are recent and as a date after three days; the exact time is on hover (timeHtml).
+// Lower case, so it fits inside a sentence; capital() starts a line with it.
 function ago(ms) {
-  const m = Math.round((Date.now() - ms) / 60000);
+  const d = new Date(ms), now = new Date();
+  const m = Math.round((now - d) / 60000);
   if (m < 1) return 'just now';
-  if (m < 60) return `${m} min ago`;
-  const h = Math.round(m / 60); if (h < 24) return `${h} h ago`;
-  const d = Math.round(h / 24); if (d === 1) return 'yesterday';
-  const many = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
-  if (d < 7) return many(d, 'day'); if (d < 30) return many(Math.round(d / 7), 'week');
-  return many(Math.round(d / 30), 'month');
+  if (m < 60) return `${m} minute${m === 1 ? '' : 's'} ago`;
+  const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
+  if (d >= midnight) return `today at ${hm}`;
+  const days = Math.ceil((midnight - d) / 86_400_000);
+  if (days === 1) return `yesterday at ${hm}`;
+  if (days <= 3) return d.toLocaleDateString([], { weekday: 'long' });
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
-const upFor = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const exactTime = (ms) => new Date(ms).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const timeHtml = (ms, cap) => `<span title="${esc(exactTime(ms))}">${esc(cap ? capital(ago(ms)) : ago(ms))}</span>`;
+// small numbers in words, so a count reads as part of a sentence rather than a bare number next to a label
+const say = (n) => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][n] ?? String(n);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const upFor = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'less than a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
 // Pre-flight (preflight.ts): what would make a launch fail, said before it does. Grey: nothing has failed yet.
 // Out-of-date dependencies get an install first, like missing ones, with the project's package manager.
@@ -133,22 +150,32 @@ function preflightNote(p) {
   const all = (p.preflight ?? []).filter((f) => !(f.check === 'deps' && p.needsInstall));
   if (!all.length) return '';
   const more = all.length > 1 ? ` +${all.length - 1}` : '';
-  // its own element, since .meta is a flex row: the gap stands in for the space before the dot
-  return `<span>· <span class="pre" title="${esc(all.map((f) => f.text).join('\n'))}">${esc(all[0].short)}${more}</span></span>`;
+  // its own element, since .meta is a flex row whose gap separates its parts
+  return `<span class="pre" title="${esc(all.map((f) => f.text).join('\n'))}">${esc(capital(all[0].short))}${more}</span>`;
 }
 
+// The pilot lamp lights only while a project runs, and warms up once when it starts (or when the page opens on it).
+const lit = new Map(); // id → until when the lamp's warm-up plays
+function lamp(p) {
+  if (!lit.has(p.id)) lit.set(p.id, Date.now() + 1500);
+  return `<span class="lamp${Date.now() < lit.get(p.id) ? ' warm' : ''}" aria-hidden="true"></span>`;
+}
+
+// One line under the name, its parts separated by the row's gap rather than dots; a stopped project shows only
+// when it was last worked on, and what would stop a launch.
 function status(p) {
   const err = rowError.get(p.id);
-  if (err) return `couldn't do that: ${esc(err)}`;
+  if (err) return `<span>Couldn't do that: ${esc(err)}</span>`;
   switch (statusOf(p)) {
-    case 'running': return `<span class="dot"></span>${p.kind === 'window' ? 'window open' : p.address && p.mode === 'local' ? `<span title="${esc(`port ${p.port}`)}">${esc(new URL(p.address).host)}</span>` : `:${p.port}`} · up ${upFor(p.startedAt)}${p.mode === 'lan' ? ' · phone mode' : ''}`;
-    case 'installing': return '<span class="dot busy"></span>installing…';
-    case 'starting': return '<span class="dot busy"></span>starting…';
-    case 'stopping': return '<span class="dot busy"></span>stopping…';
-    case 'failed': return `failed: ${esc(p.error)}${preflightNote(p)}`;
+    case 'running': return `${lamp(p)}${p.kind === 'window' ? `<span>Window open for ${upFor(p.startedAt)}</span>`
+      : `${p.address && p.mode === 'local' ? `<span title="${esc(`port ${p.port}`)}">${esc(new URL(p.address).host)}</span>` : `<span>Port ${p.port}</span>`}<span>Running for ${upFor(p.startedAt)}</span>`}${p.mode === 'lan' ? '<span>Phone mode</span>' : ''}`;
+    case 'installing': return '<span class="dot busy"></span><span>Installing…</span>';
+    case 'starting': return '<span class="dot busy"></span><span>Starting…</span>';
+    case 'stopping': return '<span class="dot busy"></span><span>Stopping…</span>';
+    case 'failed': return `<span>Failed: ${esc(p.error)}</span>${preflightNote(p)}`;
     default:
-      if (p.foreign.length) return `<span class="dot foreign"></span>running outside Oberth · ${esc(new URL(p.foreignUrl).host)}`;
-      return `${p.kind === 'window' ? 'window app · ' : ''}${ago(p.recency)}${p.needsInstall && p.kind !== 'library' ? ` · needs ${pm(p)} install` : ''}${preflightNote(p)}`;
+      if (p.foreign.length) return `<span class="dot foreign"></span><span>Running outside Oberth at ${esc(new URL(p.foreignUrl).host)}</span>`;
+      return `${timeHtml(p.recency, true)}${p.needsInstall && p.kind !== 'library' ? `<span>Needs ${pm(p)} install</span>` : ''}${preflightNote(p)}`;
   }
 }
 
@@ -157,8 +184,8 @@ function gitChips(g) {
   if (!g) return '';
   const out = [];
   if (g.branch !== 'main' && g.branch !== 'master') out.push(`<span class="chip">${esc(g.branch)}</span>`);
-  if (g.changed) out.push(`<span class="chip d">${g.changed} changed</span>`);
-  if (g.ahead) out.push(`<span class="chip">↑ ${g.ahead} unpushed</span>`);
+  if (g.changed) out.push(`<span class="chip d">${plural(g.changed, 'file')} not committed</span>`);
+  if (g.ahead) out.push(`<span class="chip">${plural(g.ahead, 'commit')} not pushed</span>`);
   return out.join('');
 }
 
@@ -180,7 +207,7 @@ const AI_ICON = AI?.id === 'claude' ? CLAUDE : SPARK;
 function claudeChip(p) {
   const c = p.assistant;
   if (!AI || !c?.working) return '';
-  const tip = `${c.title} · ${c.working ? 'working now' : `last active ${ago(c.at)}`}${c.others ? ` · ${c.others} more session${c.others === 1 ? '' : 's'}` : ''}`;
+  const tip = `${c.title}: ${c.working ? 'working now' : `last active ${ago(c.at)}`}${c.others ? `, and ${plural(c.others, 'more session')}` : ''}`;
   return `<span class="chip c work" title="${esc(tip)}">${AI_ICON}${esc(AI.label)} working</span>`;
 }
 const claudeTip = (p) => (p.assistant ? `Open “${p.assistant.title}” in ${AI?.label}` : `New ${AI?.label} session on this project`);
@@ -211,7 +238,7 @@ function liveTip(p) {
   const l = p.liveStatus;
   if (!l) return `Live site: ${p.liveUrl}`;
   const when = ago(l.checkedAt);
-  return l.ok ? `Live site: ${p.liveUrl}\n${l.status} · ${l.ms} ms · checked ${when}` : `Live site not answering: ${p.liveUrl}\n${l.status ?? l.error} · checked ${when}`;
+  return l.ok ? `Live site: ${p.liveUrl}\nAnswered ${l.status} in ${l.ms} ms, checked ${when}` : `Live site not answering: ${p.liveUrl}\n${l.status ?? l.error}, checked ${when}`;
 }
 
 // Fixed icon slots so each kind sits in the same column on every row; a missing one leaves its slot empty.
@@ -251,16 +278,10 @@ function row(p) {
     ${iconButtons(p)}<div class="main">${mainButtons(p)}</div></div>`;
 }
 
+// Beside the title only what went wrong; what runs is in the Running now section.
 function summary(visible) {
-  const n = (f) => visible.filter(f).length;
-  const parts = [];
-  const running = n((p) => statusOf(p) === 'running' || p.foreign.length);
-  const busy = n((p) => ['installing', 'starting'].includes(statusOf(p)));
-  const failed = n((p) => statusOf(p) === 'failed');
-  if (running) parts.push(`<b>${running}</b> running`);
-  if (busy) parts.push(`<b>${busy}</b> starting`);
-  if (failed) parts.push(`<span class="bad"><b>${failed}</b> failed</span>`);
-  return parts.join(' · ');
+  const failed = visible.filter((p) => statusOf(p) === 'failed').length;
+  return failed ? `<span class="bad">${capital(say(failed))} launch${failed === 1 ? '' : 'es'} failed</span>` : '';
 }
 
 // ---------- the Agenda: what is waiting for the owner (see docs/architecture.md, "The Agenda") ----------
@@ -295,10 +316,9 @@ function renderAgenda() {
   $('#ag-needs-box').hidden = !agenda.needs.length;
   $('#ag-look-box').hidden = !agenda.look.length;
   $('#ag-later-box').hidden = !later.length;
-  $('#ag-later-count').textContent = later.length ? `· ${later.length}` : '';
-  $('#ag-count').textContent = agenda.needs.length ? `· ${agenda.needs.length}` : '';
-  if ($('#nav-need')) $('#nav-need').textContent = agenda.needs.length || '';
-  $('#ag-look-count').textContent = agenda.look.length ? `· ${agenda.look.length}` : '';
+  // no counts beside the headings: the items are right there, and the sidebar dot says how many on hover
+  const nNeeds = agenda.needs.length;
+  if ($('#nav-need')) { $('#nav-need').textContent = nNeeds || ''; $('#nav-need').title = nNeeds ? `${capital(say(nNeeds))} thing${nNeeds === 1 ? ' needs' : 's need'} you` : ''; }
   $('#ag-health').hidden = !notes.length;
   $('#ag-health').textContent = notes.join(' ');
   // Worth a look starts folded: for this key the remembered set means open
@@ -354,25 +374,27 @@ function render() {
   // the status filter narrows the stopped lists; running projects always show
   const shown = (p) => statusFilter === 'all' || (statusFilter === 'todo' ? toDo(p) : statusFilter === 'released' ? !!p.about?.released : (p.about?.status ?? 'active') === statusFilter);
   for (const p of projects) {
+    if (statusOf(p) !== 'running') lit.delete(p.id);
     if (p.hidden) hidden.push(p);
     else if (ACTIVE.includes(statusOf(p))) running.push(p);
     // a group the grouping doesn't know (a hand-edited status) falls into its first group rather than vanishing
     else if (shown(p)) (groups[grouping.of(p)] ?? Object.values(groups)[0]).push(p);
   }
-  const fill = (sec, list) => {
+  // no counts beside the headings; only folded Hidden says how many it holds, in words
+  const fill = (sec, list, label) => {
     sec.hidden = list.length === 0;
-    $('.count', sec).textContent = list.length ? `· ${list.length}` : '';
+    if (label) $('.count', sec).textContent = label(list.length);
     // rewrite only on change: icons are served no-store, so a rewrite refetches every one of them
     const html = list.map(row).join('');
     if (sec.dataset.html !== html) { $('.list', sec).innerHTML = html; sec.dataset.html = html; }
   };
   fill($('[data-group="running"]'), byRecent(running));
-  fill($('[data-group="hidden"]'), byRecent(hidden));
+  fill($('[data-group="hidden"]'), byRecent(hidden), (n) => `${capital(say(n))} hidden project${n === 1 ? '' : 's'}`);
   // one section per group, made once per grouping and kept, so unchanged lists aren't rewritten
   const box = $('#groups');
   if (box.dataset.by !== groupBy) {
     box.dataset.by = groupBy;
-    box.innerHTML = Object.entries(grouping.groups).map(([k, title]) => `<section data-group="${groupBy}:${k}" hidden><h2 class="fold" data-fold="${groupBy}:${k}" tabindex="0" role="button"><span class="caret"></span>${esc(title)} <span class="count"></span> <span class="order"></span></h2><div class="list"></div></section>`).join('');
+    box.innerHTML = Object.entries(grouping.groups).map(([k, title]) => `<section data-group="${groupBy}:${k}" hidden><h2 class="fold" data-fold="${groupBy}:${k}" tabindex="0" role="button"><span class="caret"></span>${esc(title)}<span class="order"></span></h2><div class="list"></div></section>`).join('');
   }
   for (const [k, list] of Object.entries(groups)) {
     const key = `${groupBy}:${k}`;
@@ -380,7 +402,7 @@ function render() {
     const shut = folded.has(key);
     sec.classList.toggle('folded', shut);
     $('h2', sec).setAttribute('aria-expanded', String(!shut));
-    $('.order', sec).textContent = `· ${SORTS[sortBy].head}`;
+    $('.order', sec).textContent = capital(SORTS[sortBy].head);
     fill(sec, ordered(list)); // a folded group keeps its rows; CSS hides them, so unfolding rewrites nothing
   }
   $('#group-by').value = groupBy;
@@ -391,8 +413,6 @@ function render() {
   for (const b of document.querySelectorAll('[data-sfilter]')) b.hidden = !statuses && !['all', 'todo'].includes(b.dataset.sfilter);
   $('[data-sfilter="released"]').parentElement.hidden = !statuses;
   for (const b of document.querySelectorAll('[data-sfilter]')) { b.classList.toggle('on', b.dataset.sfilter === statusFilter); b.title = b.dataset.sfilter === 'todo' ? TODO_MEANS : STATUS_MEANS[b.dataset.sfilter] ?? ''; }
-  const todo = projects.filter((p) => !p.hidden && !ACTIVE.includes(statusOf(p)) && toDo(p)).length;
-  $('#todo-n').textContent = todo ? ` ${todo}` : '';
   $('#stop-all').hidden = running.length === 0;
   $('#banners').querySelectorAll('.leftover').forEach((e) => e.remove());
   for (const p of projects) for (const f of p.foreign) {
@@ -445,7 +465,8 @@ function renderDrawer() {
   if ($('#d-name').textContent !== p.name) { $('#d-name').textContent = p.name; $('#d-icon').src = iconSrc(p); }
   const meta = $('#d-status');
   meta.className = `meta${statusOf(p) === 'failed' || rowError.has(p.id) ? ' failed' : ''}`;
-  meta.innerHTML = status(p) + statusChip(p) + errChip(p) + claudeChip(p) + gitChips(p.git);
+  const line = status(p) + statusChip(p) + errChip(p) + claudeChip(p) + gitChips(p.git);
+  if (meta.dataset.html !== line) { meta.innerHTML = line; meta.dataset.html = line; }
   const extra = [
     p.liveUrl && `<a class="btn" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">${GLOBE} Live</a>`,
     p.repoUrl && `<a class="btn" href="${esc(p.repoUrl)}" target="_blank" rel="noopener">${repoIcon(p.repoUrl)} ${esc(forge(p.repoUrl))}</a>`,
@@ -460,8 +481,10 @@ function renderDrawer() {
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.dataset.tab === tab);
   for (const t of TABS) $(`#p-${t}`).hidden = tab !== t;
   const errs = ACTIVE.includes(statusOf(p)) ? p.errors : 0;
-  $('#n-output').textContent = errs || '';
-  $('#n-errors').textContent = errs || '';
+  // a red dot on the tab, the number in words on hover
+  $('#n-output').textContent = errs ? '•' : '';
+  $('#n-output').title = errs ? `${capital(plural(errs, 'error'))} since this launch` : '';
+  $('[data-filter="errors"]').title = $('#n-output').title;
   for (const b of document.querySelectorAll('[data-filter]')) b.classList.toggle('on', b.dataset.filter === filter);
   const runs = Object.values(p.scripts ?? {});
   const nScripts = $('#n-scripts');
@@ -589,20 +612,20 @@ async function drawGit(p) {
   if (!r.ok || selected !== p.id || tab !== 'git') return;
   const g = await r.json();
   if (!g) { $('#p-git').innerHTML = '<div class="sec note">Not a git repository.</div>'; return; }
-  const sync = !g.upstream ? 'no upstream branch'
-    : [g.ahead ? `↑ ${g.ahead} unpushed` : '', g.behind ? `${g.behind} behind` : '', !g.ahead && !g.behind ? 'up to date' : ''].filter(Boolean).join(' · ') + ' <span class="note">(as of the last fetch)</span>';
-  const live = g.liveOnPush && g.ahead ? `<dt>live site</dt><dd>${g.ahead} commit${g.ahead === 1 ? '' : 's'} not live yet (it deploys on push)</dd>` : '';
+  const sync = !g.upstream ? 'No upstream branch'
+    : capital([g.ahead ? `${plural(g.ahead, 'commit')} not pushed` : '', g.behind ? `${g.behind} behind` : '', !g.ahead && !g.behind ? 'up to date' : ''].filter(Boolean).join(', ')) + ' <span class="note">(as of the last fetch)</span>';
+  const live = g.liveOnPush && g.ahead ? `<dt>Live site</dt><dd>${capital(plural(g.ahead, 'commit'))} not live yet (it deploys on push)</dd>` : '';
   const files = g.files.length
     ? g.files.map((f) => `<div class="file"><span class="st ${esc(f.status)}">${esc(f.status)}</span><span>${esc(f.path)}</span></div>`).join('') + (g.files.length >= 200 ? '<div class="note">Showing the first 200.</div>' : '')
     : '<div class="note">Working tree clean.</div>';
   const commits = g.commits.length
-    ? g.commits.map((c) => `<div class="commit${c.unpushed ? ' up' : ''}"><code>${esc(c.hash)}</code><span class="t" title="${esc(c.subject)}">${esc(c.subject)}</span><span class="w">${c.unpushed ? 'unpushed' : ago(c.time)}</span></div>`).join('')
+    ? g.commits.map((c) => `<div class="commit${c.unpushed ? ' up' : ''}"><code>${esc(c.hash)}</code><span class="t" title="${esc(c.subject)}">${esc(c.subject)}</span><span class="w">${c.unpushed ? 'Not pushed' : timeHtml(c.time, true)}</span></div>`).join('')
     : '<div class="note">No commits yet.</div>';
   // each forge has its own commits page; GitLab's sits under /-/
   const commitsAt = g.repoUrl && `${g.repoUrl}${g.repoUrl.startsWith('https://gitlab.com/') ? '/-' : ''}/commits/${enc(g.branch)}`;
   const gh = g.repoUrl ? `<div style="margin-top:8px"><a class="btn" href="${esc(commitsAt)}" target="_blank" rel="noopener">${repoIcon(g.repoUrl)} Commits on ${esc(forge(g.repoUrl))}</a></div>` : '';
-  $('#p-git').innerHTML = `<div class="sec"><dl class="kv" style="padding:0"><dt>branch</dt><dd><code>${esc(g.branch)}</code></dd><dt>upstream</dt><dd>${g.upstream ? `<code>${esc(g.upstream)}</code> · ` : ''}${sync}</dd>${live}</dl></div>
-    <div class="sec"><h4>Changed${g.files.length ? ` · ${g.files.length}` : ''}</h4>${files}</div>
+  $('#p-git').innerHTML = `<div class="sec"><dl class="kv" style="padding:0"><dt>Branch</dt><dd><code>${esc(g.branch)}</code></dd><dt>Upstream</dt><dd>${g.upstream ? `<code>${esc(g.upstream)}</code><br>` : ''}${sync}</dd>${live}</dl></div>
+    <div class="sec"><h4>Not committed</h4>${files}</div>
     <div class="sec"><h4>Recent commits</h4>${commits}${gh}</div>`;
 }
 
@@ -620,11 +643,11 @@ async function drawScripts(p) {
   const mark = { running: '<span class="spin"></span>', passed: '✓', failed: '✗', cancelled: '–' };
   const one = ({ name, result: res }) => {
     const st = res?.status;
-    const text = !res ? 'not run yet'
-      : st === 'running' ? `running… ${secs(Date.now() - res.startedAt)}`
-      : st === 'passed' ? `passed · ${ago(res.endedAt)} · ${secs(res.endedAt - res.startedAt)}`
-      : st === 'failed' ? `failed${res.code != null ? ` (exit ${res.code})` : ''} · ${ago(res.endedAt)}`
-      : `cancelled · ${ago(res.endedAt)}`;
+    const text = !res ? 'Not run yet'
+      : st === 'running' ? `Running for ${secs(Date.now() - res.startedAt)}`
+      : st === 'passed' ? `Passed ${ago(res.endedAt)} in ${secs(res.endedAt - res.startedAt)}`
+      : st === 'failed' ? `Failed${res.code != null ? ` (exit ${res.code})` : ''} ${ago(res.endedAt)}`
+      : `Cancelled ${ago(res.endedAt)}`;
     const btn = st === 'running' ? '<button class="btn stop" data-sact="cancel">Cancel</button>' : `<button class="btn" data-sact="run"${s.needsInstall ? ` disabled title="Launch it once first: that runs ${pm(s)} install"` : ''}>Run</button>`;
     const shown = openLogs.get(name);
     const tail = shown != null ? shown || '(no output)' : st === 'failed' && res.tail?.length ? res.tail.join('\n') : null;
@@ -659,24 +682,27 @@ async function drawAbout(p) {
     if (rr?.ok) recap = await rr.json();
     if (selected !== p.id || tab !== 'about' || aboutEditing) return;
   }
-  const vis = f.visibility === 'local' ? 'local only, no remote'
+  const vis = f.visibility === 'local' ? 'Local only, no remote'
     : f.repoUrl ? `<a href="${esc(f.repoUrl)}" target="_blank" rel="noopener">${f.visibility ?? 'online'}</a>` : '';
-  const links = (f.links ?? []).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join(' · ');
+  const links = (f.links ?? []).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join(', ');
+  // what the row no longer says: the kind of project; dates as a month or a day, the exact one on hover
+  const kind = { window: 'Window app', site: 'Site', library: 'Library or tool' }[p.kind] ?? 'App';
   const facts = [
-    f.stack?.length && ['stack', f.stack.map((s) => `<span class="chip">${esc(s)}</span>`).join(' ')],
-    ['ships to', f.deploy ? esc(f.deploy) : '<span class="note">nothing set up</span>'],
-    f.startedAt && ['started', `${dateOf(f.startedAt)} <span class="note">(${ago(f.startedAt)})</span>`],
-    f.commits && ['commits', f.commits.toLocaleString()],
-    f.lastWorkedOn && ['last worked on', ago(f.lastWorkedOn)],
-    vis && ['repository', vis],
-    links && ['links', links],
+    ['Kind', kind],
+    f.stack?.length && ['Stack', f.stack.map((s) => `<span class="chip">${esc(s)}</span>`).join(' ')],
+    ['Ships to', f.deploy ? esc(f.deploy) : '<span class="note">Nothing set up</span>'],
+    f.startedAt && ['Started', `<span title="${esc(dateOf(f.startedAt))}">${esc(new Date(f.startedAt).toLocaleDateString([], { month: 'long', year: 'numeric' }))}</span>`],
+    f.commits && ['Commits', f.commits.toLocaleString()],
+    f.lastWorkedOn && ['Last worked on', timeHtml(f.lastWorkedOn, true)],
+    vis && ['Repository', vis],
+    links && ['Links', links],
   ].filter(Boolean);
   const html = `${recap ? recapCard(recap) : ''}<div class="sec about">
       <div class="about-head">${a.status ? stChip(a.status, p.id) : `<button class="chip none" data-stmenu="${esc(p.id)}" title="Set a status">No status</button>`}${releasedChip(a, p.id)}${a.released && a.releasedWhere ? `<span class="note">${esc(a.releasedWhere)}</span>` : ''}<button class="btn" data-about="edit">Edit</button></div>
       <p class="about-desc">${a.description ? esc(a.description) : '<span class="note">No description yet.</span>'}</p>
       ${a.notes ? `<h4>Next</h4><div class="about-notes">${esc(a.notes)}</div>` : ''}
     </div>
-    <div class="sec"><h4>Ideas${pideas.length ? ` · ${pideas.length}` : ''}</h4>
+    <div class="sec"><h4>Ideas</h4>
       ${pideas.length ? `<div class="pideas">${pideas.map((i) => `<button data-ishow="${esc(i.id)}"><span class="ibulb">${typeof BULB === 'string' ? BULB : ''}</span><span>${esc(i.title)}</span><span class="note">${esc(ago(i.updatedAt))}</span></button>`).join('')}</div>` : ''}
       <form class="iadd" data-iproject="${esc(p.id)}" autocomplete="off"><input maxlength="120" placeholder="Add an idea for ${esc(p.name)}…" aria-label="New idea for ${esc(p.name)}"><button class="btn">Add</button></form>
     </div>
@@ -691,9 +717,9 @@ function outsideCard(o) {
   // each row's name links to the place it describes
   const at = (label, url) => (url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${label}</a>` : label);
   const rows = [
-    o.stars !== undefined && [at('GitHub', o.repo), `★ ${n(o.stars)} · ${n(o.forks)} fork${o.forks === 1 ? '' : 's'}${o.openFromOthers ? ` · ${o.openFromOthers} open from others${o.waiting ? `, <b>${o.waiting} waiting for you</b>` : ''}` : ''}`],
-    o.downloads && [at('PyPI', o.pypi), `${n(o.downloads.week)} downloads last week · ${n(o.downloads.month)} last month`],
-    o.site && [at('live site', o.liveUrl), o.site.downSince ? `<span class="down">down since ${esc(dateOf(o.site.downSince))}, ${esc(new Date(o.site.downSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>`
+    o.stars !== undefined && [at('GitHub', o.repo), `★ ${n(o.stars)}, ${n(o.forks)} fork${o.forks === 1 ? '' : 's'}${o.openFromOthers ? `, ${o.openFromOthers} open from others${o.waiting ? `, <b>${o.waiting} waiting for you</b>` : ''}` : ''}`],
+    o.downloads && [at('PyPI', o.pypi), `${n(o.downloads.week)} downloads last week, ${n(o.downloads.month)} last month`],
+    o.site && [at('Live site', o.liveUrl), o.site.downSince ? `<span class="down">down since ${esc(dateOf(o.site.downSince))}, ${esc(new Date(o.site.downSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>`
       : o.site.ok ? `<span class="up">● up</span>${o.site.status ? ` (${o.site.status})` : ''}` : `<span class="note">one failed check (${esc(o.site.error ?? o.site.status)}), checking again</span>`],
   ].filter(Boolean);
   if (!rows.length) return '';
@@ -720,7 +746,7 @@ function recapCard(r) {
   const row = (text, note) => `<li><span>${text}</span><span class="note">${esc(note)}</span></li>`;
   return `<div class="sec recap">
     <h4>Where was I?${AI?.can.openNew ? `<button class="btn" data-act="resume" title="A new ${esc(AI.label)} session with this card and what you want next typed in, ready to send">${AI_ICON} Resume in ${esc(AI.label)}</button>` : ''}</h4>
-    ${r.lastWorkAt ? `<p class="recap-when">Last worked on ${dateOf(r.lastWorkAt)} <span class="note">(${ago(r.lastWorkAt)})</span>${lastDone(r) ? `: ${esc(lastDone(r))}` : ''}</p>` : ''}
+    ${r.lastWorkAt ? `<p class="recap-when">Last worked on ${timeHtml(r.lastWorkAt)}${lastDone(r) ? `: ${esc(lastDone(r))}` : ''}</p>` : ''}
     ${r.prompt ? `<blockquote title="What you last asked ${esc(AI?.label ?? 'the assistant')} here">${esc(r.prompt.text)}</blockquote>` : ''}
     ${left?.length ? `<p class="recap-left">Left behind: ${left.join(', ')}</p>` : ''}
     ${r.sessions.length ? `<h5>Sessions</h5><ul>${r.sessions.map((s) => row(esc(s.title), mins(s.ms))).join('')}</ul>` : ''}
@@ -755,16 +781,16 @@ async function drawInfo(p) {
   const i = await r.json();
   const mb = (b) => `${Math.round(b / 1048576)} MB`;
   const rows = [
-    ['folder', `<code>${esc(i.folder)}</code>`],
-    ['command', `<code>${esc(i.command)}</code>`],
-    i.address && ['address', `<a href="${esc(i.address)}" target="_blank">${esc(i.address)}</a>${i.url ? '' : ' <span class="note">when running</span>'}`],
-    i.url && ['local', `<a href="${esc(i.url)}" target="_blank">${esc(i.url)}</a>${i.address ? ' <span class="note">this launch\'s port</span>' : ''}`],
-    i.pgid && ['process', [`group ${i.pgid}`, i.memory && mb(i.memory), i.startedAt && `up ${upFor(i.startedAt)}`].filter(Boolean).join(' · ')],
-    i.node && ['node', `${esc(i.node)} (nvm)`],
-    p.preflight?.length && ['before launch', p.preflight.map((f) => esc(f.text)).join('<br>')],
-    i.liveUrl && ['live', `<a href="${esc(i.liveUrl)}" target="_blank" rel="noopener">${esc(i.liveUrl)}</a>${p.liveStatus ? `<br><span class="${p.liveStatus.ok ? 'up' : 'down'}">● ${p.liveStatus.ok ? `${p.liveStatus.status} · ${p.liveStatus.ms} ms` : `not answering (${esc(p.liveStatus.status ?? p.liveStatus.error)})`}</span> <span class="note">checked ${ago(p.liveStatus.checkedAt)}</span>` : ''}`],
-    AI?.can.states && [AI.label.toLowerCase(), p.assistant ? `${esc(p.assistant.title)} · ${p.assistant.working ? '<b>working now</b>' : `idle, last active ${ago(p.assistant.at)}`}${p.assistant.others ? ` · ${p.assistant.others} more session${p.assistant.others === 1 ? '' : 's'}` : ''}` : `no ${esc(AI.label)} session`],
-    ['log', `<code>${esc(i.logPath)}</code>`],
+    ['Folder', `<code>${esc(i.folder)}</code>`],
+    ['Command', `<code>${esc(i.command)}</code>`],
+    i.address && ['Address', `<a href="${esc(i.address)}" target="_blank">${esc(i.address)}</a>${i.url ? '' : ' <span class="note">when running</span>'}`],
+    i.url && ['Local', `<a href="${esc(i.url)}" target="_blank">${esc(i.url)}</a>${i.address ? ' <span class="note">this launch\'s port</span>' : ''}`],
+    i.pgid && ['Process', [`Group ${i.pgid}`, i.memory && mb(i.memory), i.startedAt && `running for ${upFor(i.startedAt)}`].filter(Boolean).join(', ')],
+    i.node && ['Node', `${esc(i.node)} (nvm)`],
+    p.preflight?.length && ['Before launch', p.preflight.map((f) => esc(f.text)).join('<br>')],
+    i.liveUrl && ['Live', `<a href="${esc(i.liveUrl)}" target="_blank" rel="noopener">${esc(i.liveUrl)}</a>${p.liveStatus ? `<br><span class="${p.liveStatus.ok ? 'up' : 'down'}">● ${p.liveStatus.ok ? `Answered ${p.liveStatus.status} in ${p.liveStatus.ms} ms` : `Not answering (${esc(p.liveStatus.status ?? p.liveStatus.error)})`}</span> <span class="note">checked ${ago(p.liveStatus.checkedAt)}</span>` : ''}`],
+    AI?.can.states && [AI.label, p.assistant ? `${esc(p.assistant.title)}: ${p.assistant.working ? '<b>working now</b>' : `idle, last active ${ago(p.assistant.at)}`}${p.assistant.others ? `, and ${plural(p.assistant.others, 'more session')}` : ''}` : `No ${esc(AI.label)} session`],
+    ['Log', `<code>${esc(i.logPath)}</code>`],
   ].filter(Boolean);
   $('#p-info').innerHTML = `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 }
@@ -893,7 +919,7 @@ document.addEventListener('click', async (e) => {
   if (el.id === 'out-clear') { log.clearedAt = log.offset; return drawLog(projects.find((x) => x.id === selected)); }
   if (el.dataset.about === 'edit') return editAbout(projects.find((x) => x.id === selected));
   if (el.dataset.about === 'cancel') { aboutEditing = false; aboutHtml = ''; return tick(true); }
-  if (el.dataset.sfilter) { statusFilter = el.dataset.sfilter; store.set('sfilter', statusFilter); return render(); }
+  if (el.dataset.sfilter) return setFilter(el.dataset.sfilter);
   if (el.dataset.tab) { if (el.dataset.tab !== 'about') aboutEditing = false; aboutHtml = ''; tab = el.dataset.tab; store.set('tab', tab); renderDrawer(); $('#term').dataset.drawn = ''; $('#term').innerHTML = ''; drawnErrors = ''; return tick(true); }
   if (el.dataset.filter) { filter = el.dataset.filter; renderDrawer(); $('#term').dataset.drawn = ''; $('#term').innerHTML = ''; drawnErrors = ''; return tick(true); }
   if (el.dataset.sact) {
@@ -956,7 +982,7 @@ async function refreshActivity() {
     // commit text is "<hash> <subject>"; git's short hash grows past 7 characters in bigger repos
     const sp = e.text.indexOf(' ');
     const text = e.kind === 'commit' && sp > 0 ? `<span class="hash">${esc(e.text.slice(0, sp))}</span> ${esc(short(e.text.slice(sp + 1), 48))}` : esc(short(e.text, 60));
-    return `<button class="ev ${cls}" data-ev="${esc(e.id)}" data-ev-tab="${ACT_TAB[e.kind] ?? 'output'}" title="${esc(`${p.name}: ${e.text}`)}"><img src="${iconSrc(p)}" alt=""><time>${clock(e.at).slice(0, 5)}</time>${esc(p.name)} · ${text}</button>`;
+    return `<button class="ev ${cls}" data-ev="${esc(e.id)}" data-ev-tab="${ACT_TAB[e.kind] ?? 'output'}" title="${esc(`${p.name}: ${e.text}`)}"><img src="${iconSrc(p)}" alt=""><time>${clock(e.at).slice(0, 5)}</time><b>${esc(p.name)}</b> ${text}</button>`;
   }).join('');
   if (html !== activityHtml) { activityHtml = html; $('#activity').innerHTML = html; }
   $('#activity').hidden = !html;
@@ -996,6 +1022,8 @@ function commands() {
     const needs = it.level === 'needs';
     out.push({ p: projects.find((x) => x.id === it.projectId), agenda: needs, view: !needs, label: short(it.title, 60), hint: needs ? 'Needs you' : 'Worth a look', run: () => agendaAct(it.key, 'open') });
   }
+  // filter words: typing paused, finished or to do finds the filter that shows them
+  for (const [k, label] of Object.entries(FILTER_WORDS)) out.push({ view: true, label, hint: statusFilter === k ? 'current' : '', run: () => setFilter(k) });
   for (const [k, g] of Object.entries(GROUPINGS)) out.push({ view: true, label: `Group by ${g.label.toLowerCase()}`, hint: groupBy === k ? 'current' : '', run: () => setView(k) });
   for (const [k, o] of Object.entries(SORTS)) out.push({ view: true, label: `Sort by ${o.label.toLowerCase()}`, hint: sortBy === k ? 'current' : o.head, run: () => setView(undefined, k) });
   if (mod('agenda')) out.push({ view: true, label: 'Agenda', hint: 'what is waiting for you', run: () => { location.hash = 'agenda'; } });
