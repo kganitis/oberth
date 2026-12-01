@@ -190,7 +190,7 @@ File: `service/outside.ts`. This module watches released projects: GitHub (throu
 - **Ports**: `port` and `proxyPort` in `config.json`. The menu bar app reads `port` from the same file.
 - **The launchd label** defaults to `local.oberth`. To use your own (`com.yourname.oberth`), run `OBERTH_LABEL=com.yourname.oberth bash scripts/install.sh`, and put the same variable in your shell profile so the CLI's hints match.
 - **The menu bar app's bundle id** is `local.oberth.menu`, in `menubar/Info.plist`.
-- **Project icons**: a project's own favicon is found by itself (`public/favicon.svg`, `assets/favicon.ico`, an icon link in `index.html`…). For others, put `<project id>.svg` in the state folder's `icons/`. Otherwise a coloured letter is drawn.
+- **Project icons**: put `<project id>.svg` in the state folder's `icons/` to give a project your own icon; it is used even when the project has a favicon. Without one, the project's favicon is found by itself (`public/favicon.svg`, `assets/favicon.ico`, an icon link in `index.html`…). Otherwise a coloured letter is drawn.
 
 ### G. Turning parts off
 

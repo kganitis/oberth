@@ -8,6 +8,7 @@ import type { Project } from '../service/types.ts';
 
 const P = (dir: string, id = 'p', name = 'Tune Picker') => ({ id, dir, name }) as Project;
 const bundled = makeTree({ 'p.svg': '<svg>bundled</svg>' });
+const none = makeTree({ 'README': '' }); // an icons folder without the project's icon
 
 test('favicon candidates in order', () => {
   const cases: [Record<string, string>, string][] = [
@@ -22,7 +23,7 @@ test('favicon candidates in order', () => {
   ];
   for (const [spec, expected] of cases) {
     const dir = makeTree(spec);
-    const icon = resolveIcon(P(dir), bundled);
+    const icon = resolveIcon(P(dir), none);
     assert.equal(icon.type, 'file');
     assert.equal(icon.type === 'file' && icon.path, join(dir, expected), expected);
   }
@@ -30,17 +31,18 @@ test('favicon candidates in order', () => {
 
 test('link rel=icon href, resolved against dir then dir/public', () => {
   const a = makeTree({ 'index.html': '<link rel="icon" href="img/i.png" type="image/png">', 'img/i.png': '' });
-  const ia = resolveIcon(P(a), bundled);
+  const ia = resolveIcon(P(a), none);
   assert.equal(ia.type === 'file' && ia.path, join(a, 'img/i.png'));
   assert.equal(ia.type === 'file' && ia.mime, 'image/png');
   const b = makeTree({ 'index.html': "<link href='/logo.svg' rel='icon'>", 'public/logo.svg': '' });
-  const ib = resolveIcon(P(b), bundled);
+  const ib = resolveIcon(P(b), none);
   assert.equal(ib.type === 'file' && ib.path, join(b, 'public/logo.svg'));
 });
 
-test('project favicon beats the bundled icon', () => {
+test('your own icon beats the project favicon; the favicon is used without one', () => {
   const dir = makeTree({ 'assets/favicon.svg': '<svg/>' });
-  assert.equal(resolveIcon(P(dir), bundled).type, 'file');
+  assert.deepEqual(resolveIcon(P(dir), bundled), { type: 'bundled', path: join(bundled, 'p.svg') });
+  assert.equal(resolveIcon(P(dir, 'other'), bundled).type, 'file');
 });
 
 test('bundled icon when no favicon', () => {
@@ -58,9 +60,9 @@ test('letter badge as last resort, deterministic colour', () => {
 
 test('changing the favicon file changes the served bytes', () => {
   const dir = makeTree({ 'assets/favicon.svg': '<svg>one</svg>' });
-  const first = readIcon(resolveIcon(P(dir), bundled)).body.toString();
+  const first = readIcon(resolveIcon(P(dir), none)).body.toString();
   writeFileSync(join(dir, 'assets/favicon.svg'), '<svg>two</svg>');
-  const second = readIcon(resolveIcon(P(dir), bundled)).body.toString();
+  const second = readIcon(resolveIcon(P(dir), none)).body.toString();
   assert.equal(first, '<svg>one</svg>');
   assert.equal(second, '<svg>two</svg>');
 });

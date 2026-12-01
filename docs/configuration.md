@@ -59,7 +59,7 @@ Oberth keeps everything it knows in the same folder. You don't edit these by han
 | `ideas.json` | The Ideas notebook. |
 | `activity/<day>.jsonl` | The Logbook: one file per day of launches, commits and sessions. |
 | `logbook.json`, `outside.json`, `review.json`, `scripts.json` | Bookkeeping for the Logbook, the outside checks, the weekly review and script results. |
-| `icons/<id>.svg` | Your own icons for projects that have no favicon. |
+| `icons/<id>.svg` | Your own project icons. One here is used instead of the project's favicon. |
 
 ## A second Oberth beside the installed one
 

@@ -39,14 +39,14 @@ function linkedIcon(dir: string): string | undefined {
 
 /** Which icon to show for a project; computed fresh on every call so favicon edits show up. */
 export function resolveIcon(p: Project, iconsDirs: string | string[]): IconSource {
-  for (const c of CANDIDATES) if (existsSync(join(p.dir, c))) return fileIcon(join(p.dir, c));
-  const linked = linkedIcon(p.dir);
-  if (linked) return fileIcon(linked);
-  // your own icons, by project id: <state dir>/icons/<id>.svg (see CUSTOMIZE.md)
+  // your own icons, by project id: <state dir>/icons/<id>.svg (see CUSTOMIZE.md); chosen on purpose, so they beat the favicon
   for (const dir of typeof iconsDirs === 'string' ? [iconsDirs] : iconsDirs) {
     const bundled = join(dir, `${p.id}.svg`);
     if (existsSync(bundled)) return { type: 'bundled', path: bundled };
   }
+  for (const c of CANDIDATES) if (existsSync(join(p.dir, c))) return fileIcon(join(p.dir, c));
+  const linked = linkedIcon(p.dir);
+  if (linked) return fileIcon(linked);
   const hash = [...p.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
   const letter = (p.name.trim()[0] ?? '?').toUpperCase().replace(/[<&>]/g, '?');
   return {
