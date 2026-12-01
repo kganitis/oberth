@@ -52,7 +52,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  */
 export function resumeBrief(name: string, notes: string | undefined, r: Recap): string {
   const out = [`I'm picking up ${name} again${r.lastWorkAt ? `, last worked on ${day(r.lastWorkAt)}` : ''}.`];
-  if (notes?.trim()) out.push(`My notes on it:\n${notes.trim()}`);
+  if (notes?.trim()) out.push(`What I want next:\n${notes.trim()}`);
   const where: string[] = [];
   if (r.prompt) where.push(`The last thing I asked Claude here: "${r.prompt.text}"`);
   const l = r.left;
@@ -62,6 +62,6 @@ export function resumeBrief(name: string, notes: string | undefined, r: Recap): 
   if (r.sessions.length) where.push(`Recent sessions: ${r.sessions.map((s) => `"${s.title}" (${day(s.at)})`).join('; ')}`);
   if (r.commits.length) where.push(`Recent commits:\n${r.commits.map((c) => `  ${c.hash} ${c.subject} (${day(c.time)})`).join('\n')}`);
   if (where.length) out.push(`Where it was left:\n${where.map((w) => `- ${w}`).join('\n')}`);
-  out.push('Look at the notes, the recent history and the working tree, then tell me briefly where things stand and what you would do next. Wait for me before changing anything.');
+  out.push('Look at what I want next, the recent history and the working tree, then tell me briefly where things stand and what you would do next. Wait for me before changing anything.');
   return out.join('\n\n');
 }

@@ -47,7 +47,7 @@ test('lastPrompt reads the newest transcript that has one', () => {
   assert.deepEqual(lastPrompt(dir, root), { text: 'the last ask', at: 2_000_000 });
 });
 
-test('resumeBrief: the card and the notes as a first message, ending with a request to take stock first', () => {
+test('resumeBrief: the card and what is next as a first message, ending with a request to take stock first', () => {
   const at = Date.parse('2026-10-01T12:00:00Z');
   const brief = resumeBrief('Tune Picker', 'Left at the album filter.', {
     lastWorkAt: at, prompt: { text: 'add tie-breaks', at },
@@ -56,12 +56,12 @@ test('resumeBrief: the card and the notes as a first message, ending with a requ
     left: { branch: 'filters', changed: 2, ahead: 1, stashes: 0 },
   });
   assert.match(brief, /^I'm picking up Tune Picker again, last worked on 1 Oct 2026\./);
-  assert.match(brief, /My notes on it:\nLeft at the album filter\./);
+  assert.match(brief, /What I want next:\nLeft at the album filter\./);
   assert.match(brief, /- The last thing I asked Claude here: "add tie-breaks"/);
   assert.match(brief, /- Left behind: on branch filters, 2 files not committed, 1 commit not pushed/);
   assert.match(brief, /- Recent sessions: "Album filter" \(1 Oct 2026\)/);
   assert.match(brief, / {2}abc1234 Filter albums \(1 Oct 2026\)/);
   assert.match(brief, /Wait for me before changing anything\.$/);
   // with nothing known, still a usable first message
-  assert.match(resumeBrief('X', undefined, { sessions: [], commits: [] }), /^I'm picking up X again\.\n\nLook at the notes/);
+  assert.match(resumeBrief('X', undefined, { sessions: [], commits: [] }), /^I'm picking up X again\.\n\nLook at what I want next/);
 });

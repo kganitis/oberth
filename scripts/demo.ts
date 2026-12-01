@@ -5,7 +5,7 @@
 //   npm run demo -- --dir ~/oberth-demo --no-start
 //
 // It makes a folder of projects (a Node app, a static site, a Hugo site, a Python library, a group folder, a second
-// root with a .oberth.json project), each its own git repository with a few weeks of commits, plus About notes, an
+// root with a .oberth.json project), each its own git repository with a few weeks of commits, plus Abouts, an
 // ask and some ideas, and a config.json pointing at them under the demo's own state folder (OBERTH_STATE_DIR).
 // Nothing outside that folder is written. Delete the folder to remove the demo.
 import { execFileSync, spawn } from 'node:child_process';
@@ -98,13 +98,13 @@ json('config.json', {
 });
 const ago = (d: number) => now - d * DAY;
 json('about.json', {
-  'trail-journal': { description: 'A hiking journal: trails, photos and elevation.', status: 'active', notes: 'Map fixed on phones. Next: offline mode for photos.', updatedAt: ago(1) },
+  'trail-journal': { description: 'A hiking journal: trails, photos and elevation.', status: 'active', notes: 'Offline mode for photos, before the summer trips.', updatedAt: ago(1) },
   'recipe-box': { description: 'Recipes and the shopping lists they make.', status: 'finished', released: true, releasedWhere: 'live at recipes.example.com', updatedAt: ago(6) },
-  'field-notes': { description: 'Notes from reading, as a small Hugo site.', status: 'paused', notes: 'Tags page done. Was about to add search.', updatedAt: ago(4) },
+  'field-notes': { description: 'Notes from reading, as a small Hugo site.', status: 'paused', notes: 'Paused until I have read more. Search is the next thing it needs.', updatedAt: ago(4) },
   'tiny-stats': { description: 'Small statistics helpers for Python.', status: 'finished', released: true, releasedWhere: 'PyPI, tiny-stats 0.3.0', updatedAt: ago(12) },
   'games__space-dodge': { description: 'A one-button arcade game in a canvas.', status: 'active', updatedAt: ago(1) },
   'games__word-ladder': { description: 'Change one letter at a time.', status: 'idea', updatedAt: ago(50) },
-  'work__acme-portal': { description: 'Client portal for Acme: login, dashboard, reports.', status: 'active', notes: 'Reports API wired up; charts next.', updatedAt: ago(0.4) },
+  'work__acme-portal': { description: 'Client portal for Acme: login, dashboard, reports.', status: 'active', notes: 'Charts for the reports, then a demo for Acme. Waiting on their logo.', updatedAt: ago(0.4) },
 });
 json('agenda.json', { asks: [{ id: 'a1', projectId: 'work__acme-portal', text: 'Pick the brand colour for the login page', detail: 'Two options are in the Figma file.', createdAt: ago(1), updatedAt: ago(1) }], later: {} });
 json('ideas.json', [

@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import type { BackupStatus, BackupStep } from './backupstatus.ts';
 import { inBatches } from './batches.ts';
 import type { ClaudeSession, PendingTool, SessionScan } from './claudesessions.ts';
-import type { WorkSince } from './activity.ts';
 import type { GitFacts } from './gitinfo.ts';
 
 /**
@@ -12,7 +11,7 @@ import type { GitFacts } from './gitinfo.ts';
  * of date; only asks and Later are kept. Design: docs/architecture.md, "The Agenda".
  */
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-export const THRESHOLDS = { quiet: 15 * MIN, unpushed: DAY, uncommitted: 7 * DAY, askOpen: 14 * DAY, backup: DAY, snapshots: 2 * DAY, later: 7 * DAY, doneKept: 30 * DAY, notesAfter: HOUR, notesSettled: DAY, notesOld: 7 * DAY };
+export const THRESHOLDS = { quiet: 15 * MIN, unpushed: DAY, uncommitted: 7 * DAY, askOpen: 14 * DAY, backup: DAY, snapshots: 2 * DAY, later: 7 * DAY, doneKept: 30 * DAY };
 export const ASK_LIMITS = { text: 200, detail: 1000, open: 10 };
 
 export type AgendaAction =
@@ -27,10 +26,10 @@ export type AgendaAction =
   | { kind: 'review'; start: string };
 
 export interface AgendaItem {
-  /** `session:<id>`, `ask:<id>`, `git:<project>:unpushed`, `notes:<project>`, `backup`, `backup:snapshots`, `backup:restore` */
+  /** `session:<id>`, `ask:<id>`, `git:<project>:unpushed`, `backup`, `backup:snapshots`, `backup:restore` */
   key: string;
   level: 'needs' | 'look';
-  source: 'session' | 'ask' | 'git' | 'backup' | 'notes' | 'outside' | 'review';
+  source: 'session' | 'ask' | 'git' | 'backup' | 'outside' | 'review';
   projectId?: string;
   /** the project's name, or what stands in for one */
   where: string;
@@ -49,8 +48,6 @@ export interface AgendaItem {
 export interface Ask { id: string; projectId: string; text: string; detail?: string; sessionId?: string; createdAt: number; updatedAt: number; doneAt?: number }
 export interface AgendaState { asks: Ask[]; later: Record<string, { until: number; fingerprint: string }> }
 
-/** A project's About notes: when they were last saved, and the work done after that. */
-export interface NotesFacts { updatedAt: number; work?: WorkSince }
 
 export interface AgendaProject { id: string; name: string; dir: string; hidden?: boolean }
 export interface AgendaInputs {
@@ -66,8 +63,6 @@ export interface AgendaInputs {
   pending: Map<string, PendingTool>;
   git: Map<string, GitFacts | null>;
   backup: BackupStatus | null;
-  /** by project id; only projects with notes */
-  notes: Map<string, NotesFacts>;
   /** released work seen from outside, already as items (outside.ts) */
   outside?: AgendaItem[];
   /** the pointer to last week's review (review.ts) */
@@ -118,24 +113,6 @@ function gitItems(p: AgendaProject, g: GitFacts, now: number): AgendaItem[] {
   if (g.changed && g.changedAt && now - g.changedAt > THRESHOLDS.uncommitted) out.push(item('uncommitted', `${plural(g.changed, 'file')} not committed`, g.changedAt, g.changed));
   if (g.stashes) out.push(item('stash', `${plural(g.stashes, 'stash', 'stashes')} left behind`, g.stashAt ?? now, g.stashes));
   return out;
-}
-
-/**
- * Notes older than the project's latest work. A session often saves the About and then commits, so work needs to be
- * clearly later. It waits for the work to settle rather than nag during it, unless the notes are old by then.
- * The fingerprint is the notes' date, so Later isn't undone by the next commit.
- */
-export function notesItem(p: AgendaProject, n: NotesFacts, now: number): AgendaItem | undefined {
-  const w = n.work;
-  if (!w || w.lastAt - n.updatedAt <= THRESHOLDS.notesAfter) return undefined;
-  if (now - w.lastAt <= THRESHOLDS.notesSettled && now - n.updatedAt <= THRESHOLDS.notesOld) return undefined;
-  const done = [w.commits && plural(w.commits, 'commit'), w.turns && plural(w.turns, 'Claude turn')].filter(Boolean).join(' and ');
-  return {
-    key: `notes:${p.id}`, level: 'look', source: 'notes', projectId: p.id, where: p.name,
-    title: 'About notes are older than the latest work',
-    detail: `Saved ${shortDate(n.updatedAt)}, then ${done}, the latest on ${shortDate(w.lastAt)}`,
-    since: w.lastAt, fingerprint: String(n.updatedAt), action: { kind: 'tab', tab: 'about' },
-  };
 }
 
 function backupItem(b: BackupStatus, now: number): AgendaItem | undefined {
@@ -191,9 +168,6 @@ export function allItems(i: AgendaInputs, state: AgendaState, now: number): Agen
   for (const p of visible) {
     const g = i.git.get(p.id);
     if (g) items.push(...gitItems(p, g, now));
-    const n = i.notes.get(p.id);
-    const stale = n && notesItem(p, n, now);
-    if (stale) items.push(stale);
   }
   const shown = new Set(visible.map((p) => p.id));
   for (const it of i.outside ?? []) if (it.projectId && shown.has(it.projectId)) items.push(it);
@@ -213,32 +187,20 @@ export function allItems(i: AgendaInputs, state: AgendaState, now: number): Agen
  * What to ask an assistant for, for an item it can deal with in the project's folder. The person reads it and sends it
  * themselves, so it asks before anything that leaves the Mac (a push, a reply) or can't be undone (a commit, a drop).
  */
-/** Committing is when the notes fall behind, so a git chore ends with them, or the Agenda flags them right after. */
-const ABOUT_TOO = ' Once that is done, read the project\'s About in Oberth and, if its notes no longer say where the work stands and what is next, '
-  + 'update them with set_about in the same go, keeping my own wording where it still holds.';
-
 export function fixFor(it: AgendaItem): string | undefined {
   if (!it.projectId) return undefined;
   const k = it.key;
-  if (it.source === 'notes') {
-    return `Oberth says this project's About notes are older than the latest work (${it.detail}). Look at what was done since: `
-      + 'the git log since then, and Oberth\'s recap of the project. Then update the About with set_about: the description and status '
-      + 'if they changed, and notes on where the work was left and what is next. Keep my own wording where it still holds, and tell me what you changed.';
-  }
   if (k.endsWith(':uncommitted')) {
     return `Oberth says ${it.title} in this project for over a week. Look at git status and the diff, and tell me what each change is `
-      + 'and whether it looks finished. Then propose how to commit it (grouping and messages), or what to drop. Don\'t commit or discard anything until I say so.'
-      + ABOUT_TOO;
+      + 'and whether it looks finished. Then propose how to commit it (grouping and messages), or what to drop. Don\'t commit or discard anything until I say so.';
   }
   if (k.endsWith(':unpushed')) {
     return `Oberth says ${it.title} in this project for over a day. Show me what they are (git log @{u}..), check they hold nothing `
-      + 'private or half-done, and tell me whether they are ready to push. Push only when I say so.'
-      + ABOUT_TOO;
+      + 'private or half-done, and tell me whether they are ready to push. Push only when I say so.';
   }
   if (k.endsWith(':stash')) {
     return `Oberth says ${it.title} in this project. List them with what each one changes and when it was made, and tell me whether `
-      + 'it is already in the code, still worth applying, or safe to drop. Don\'t apply or drop any until I say so.'
-      + ABOUT_TOO;
+      + 'it is already in the code, still worth applying, or safe to drop. Don\'t apply or drop any until I say so.';
   }
   if (k.startsWith('outside:site:')) {
     return `Oberth says the live site is down: ${it.title} (${it.detail}). Find out why: the deploy, its logs, and recent changes. `
@@ -354,7 +316,6 @@ export interface AgendaSources {
   pending?(s: ClaudeSession): PendingTool | undefined;
   git(dir: string): Promise<GitFacts | null>;
   backup?(): BackupStatus | null;
-  notes(): Map<string, NotesFacts>;
   /** outside-world items, and why GitHub couldn't be asked (outside.ts); absent where it isn't wired */
   outside?(): AgendaItem[];
   outsideError?(): string | undefined;
@@ -376,7 +337,7 @@ const sessionsReadable = (s: SessionScan): boolean => s.files === 0 || (s.parsed
 
 export class Agenda {
   private o: { stateDir: string; roots: string[]; sources: AgendaSources; now?: () => number; fastMs?: number; gitMs?: number };
-  private fast?: { at: number; value: Promise<Pick<AgendaInputs, 'sessions' | 'live' | 'pending' | 'backup' | 'notes' | 'outside' | 'review'> & { scan: SessionScan }> };
+  private fast?: { at: number; value: Promise<Pick<AgendaInputs, 'sessions' | 'live' | 'pending' | 'backup' | 'outside' | 'review'> & { scan: SessionScan }> };
   private slow?: { at: number; value: Promise<Map<string, GitFacts | null>> };
 
   constructor(o: Agenda['o']) { this.o = o; }
@@ -393,7 +354,7 @@ export class Agenda {
         const t = live.has(s.id) ? sources.pending?.(s) : undefined;
         if (t) pending.set(s.id, t);
       }
-      return { scan, sessions: scan.sessions, live, pending, backup: sources.backup?.() ?? null, notes: sources.notes(), outside: sources.outside?.() ?? [], review: sources.review?.() };
+      return { scan, sessions: scan.sessions, live, pending, backup: sources.backup?.() ?? null, outside: sources.outside?.() ?? [], review: sources.review?.() };
     })();
   }
 

@@ -67,7 +67,7 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
     recall: new Recall({ projects: () => [{ id: 'app', name: 'App', dir }], sessions: () => [], about: () => ({ app: { notes: 'Left at the zebra.' } }), transcriptsRoot: stateDir }),
     agenda: new Agenda({
       stateDir, roots: ['/nowhere'], fastMs: 0, gitMs: 0,
-      sources: { sessions: () => ({ sessions: [], files: 0, parsed: 0, summaries: 0 }), liveSessions: async () => new Set(), pending: () => undefined, git: async () => null, backup: () => null, notes: () => new Map(), ...opts.sources?.(realpathSync(dir)) },
+      sources: { sessions: () => ({ sessions: [], files: 0, parsed: 0, summaries: 0 }), liveSessions: async () => new Set(), pending: () => undefined, git: async () => null, backup: () => null, ...opts.sources?.(realpathSync(dir)) },
     }),
   });
   const server = app.server.listen(0, '127.0.0.1');
@@ -765,7 +765,7 @@ test('resume: opens a new Claude session in the project with the recap and notes
   assert.equal((await s.post('/api/projects/app/resume')).status, 200);
   const last = s.claude.at(-1)!;
   assert.ok(last.startsWith(`new ${s.dir} :: I'm picking up App again`), last);
-  assert.match(last, /My notes on it:\nLeft at the zebra\./);
+  assert.match(last, /What I want next:\nLeft at the zebra\./);
   assert.equal((await s.call('POST', '/api/projects/app/resume')).status, 403, 'needs the token');
 });
 

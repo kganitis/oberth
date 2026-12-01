@@ -11,7 +11,7 @@ import { config, rootLabel } from '../service/config.ts';
 export function instructions(ctx: Pick<ops.Ctx, 'roots' | 'exclude'> = {}): string {
   const roots = (ctx.roots ?? config.roots).map(rootLabel).join(', ');
   const exclude = ctx.exclude ?? config.exclude;
-  return `Oberth is the Dev Project Console on the owner's Mac: it lists every project in ${roots}, starts and stops their dev servers, and keeps what the owner wrote about each one (its About), what is waiting for them (the Agenda), their notebook of ideas (Ideas), and a searchable history of code, docs, notes, ideas and past assistant sessions.
+  return `Oberth is the Dev Project Console on the owner's Mac: it lists every project in ${roots}, starts and stops their dev servers, and keeps what the owner wrote about each one (its About), what is waiting for them (the Agenda), their notebook of ideas (Ideas), and a searchable history of code, docs, Abouts, ideas and past assistant sessions.
 
 A project argument is an id from the projects tool or a folder path; left out, it is the project this session runs in.
 
@@ -19,7 +19,7 @@ A project argument is an id from the projects tool or a folder path; left out, i
 - Picking up a paused project: recap says where it was left.
 - To test against a running dev server, use launch (it waits until the page serves), output to read its log, and stop when done if you started it.
 - A new project, or a change to how one runs (dev command, port, stack, deploy target): run check and fix what it reports.
-- Keep the About current when a project's purpose, status or state changes in a way the owner would want to see at a glance, with set_about, and mention it in your reply. Set released only when the owner says it is out. When you commit work, check the About in the same turn: if its notes no longer say where the work stands, update them before you finish, or the Agenda flags them as stale right away.
+- Keep the About current when a project's purpose, status or state changes in a way the owner would want to see at a glance, with set_about, and mention it in your reply. Set released only when the owner says it is out. Its next says what the owner planned, what is waiting on them and why it is paused: change it when that changes, not after every commit (the history is in git and in recap).
 - Use ask only when work can't continue without the owner and the need will outlive this conversation; a question for the chat stays in the chat. Close it with close_ask once it stops applying.
 - When the owner says something is an idea for later ("that's one for later", "put it in Ideas", "idea for my-app: …"), file it with idea: with project for this or another existing project, without one for something that would be a project of its own. Only on the owner's words, never on your own initiative. Before filing, ideas or search can tell whether it is there already. Starting an idea is the owner's, in the dashboard.${exclude.length ? `
 - These folders are left out of Oberth on purpose: never add them or mention them there: ${exclude.join(', ')}.` : ''}`;
@@ -48,13 +48,13 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'project', title: 'Show a project', annotations: READ,
-      description: "What Oberth knows about one project: folder, kind, the command that starts it, state and URL, live site, stack, deploy target, its About (description, status, released, notes), how released work is doing outside (GitHub stars, forks and issues from others, PyPI downloads, whether the live site is up), open asks, and anything that would make a launch fail (out-of-date dependencies, Python packages missing from its venv, the wrong Node version, a missing tool, a taken port).",
+      description: "What Oberth knows about one project: folder, kind, the command that starts it, state and URL, live site, stack, deploy target, its About (description, status, released, next), how released work is doing outside (GitHub stars, forks and issues from others, PyPI downloads, whether the live site is up), open asks, and anything that would make a launch fail (out-of-date dependencies, Python packages missing from its venv, the wrong Node version, a missing tool, a taken port).",
       inputSchema: { type: 'object', properties: { project } },
       run: (a) => ops.show(ctx, a.project),
     },
     {
       name: 'search', title: 'Search everything', annotations: READ,
-      description: "Finds an exact phrase in every project's code, docs and About notes, in the owner's ideas, and in what was said in past assistant sessions (with the transcript's path). For \"where did we solve this before?\". One literal phrase: words in another order don't match.",
+      description: "Finds an exact phrase in every project's code, docs and Abouts, in the owner's ideas, and in what was said in past assistant sessions (with the transcript's path). For \"where did we solve this before?\". One literal phrase: words in another order don't match.",
       inputSchema: {
         type: 'object', required: ['query'],
         properties: {
@@ -67,7 +67,7 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'recap', title: 'Where was I?', annotations: READ,
-      description: "Where a project was left: its About notes, the owner's last prompt there, what is uncommitted, unpushed or stashed, recent assistant sessions and commits.",
+      description: "Where a project was left: what the owner planned next, the owner's last prompt there, what is uncommitted, unpushed or stashed, recent assistant sessions and commits.",
       inputSchema: { type: 'object', properties: { project } },
       run: (a) => ops.recap(ctx, a.project),
     },
@@ -109,20 +109,20 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'set_about', title: 'Update the About', annotations: { ...WRITE, idempotentHint: true },
-      description: "Changes the project's About in Oberth (never written into the project); only the fields given change. Write like the existing entries: plain, short, no marketing. Limits: description 200 characters, notes 4000, released 80.",
+      description: "Changes the project's About in Oberth (never written into the project); only the fields given change. Write like the existing entries: plain, short, no marketing. Limits: description 200 characters, next 4000, released 80.",
       inputSchema: {
         type: 'object',
         properties: {
           project,
           description: { type: 'string', description: 'One line on what it is.' },
           status: { type: 'string', enum: ['active', 'paused', 'finished', 'idea', 'none'], description: 'active: worked on now. paused: not for now. finished: does what it was built for. idea: not started. none clears it.' },
-          notes: { type: 'string', description: 'Where it was left and what is next, in plain sentences. Replaces the notes.' },
+          next: { type: 'string', description: 'What the owner plans next, what is waiting on them, and why it is paused, in plain sentences; not a history of the work, which git and recap already have. Replaces it.' },
           released: { type: ['string', 'boolean'], description: 'Where it is out, such as "PyPI, name 1.2.0" or "live at example.com". false takes the mark away. Only when the owner says it is released.' },
         },
       },
       run: (a) => {
         if (a.released === true) throw new ops.OberthError('released takes where it is out (a string), or false to take the mark away.', 1);
-        return ops.setAbout(ctx, a.project, { description: a.description, notes: a.notes, status: a.status, released: a.released });
+        return ops.setAbout(ctx, a.project, { description: a.description, notes: a.next ?? a.notes, status: a.status, released: a.released });
       },
     },
     {

@@ -2,7 +2,7 @@
 //   node ~/Dev/oberth/scripts/oberth.ts list
 //   node ~/Dev/oberth/scripts/oberth.ts show   [id|path]
 //   node ~/Dev/oberth/scripts/oberth.ts check  [id|path]
-//   node ~/Dev/oberth/scripts/oberth.ts about  [id|path] [--description D] [--status S|none] [--notes N] [--released WHERE | --not-released]
+//   node ~/Dev/oberth/scripts/oberth.ts about  [id|path] [--description D] [--status S|none] [--next N] [--released WHERE | --not-released]
 //   node ~/Dev/oberth/scripts/oberth.ts ask "what the owner must do" [--detail D] [--project id|path]
 //   node ~/Dev/oberth/scripts/oberth.ts asks   [id|path]
 //   node ~/Dev/oberth/scripts/oberth.ts done   <ask id>
@@ -51,10 +51,10 @@ async function run(cmd: string | undefined, rest: string[]): Promise<string | un
       return;
     }
     case 'about': {
-      const { pos, opts } = flags(rest, ['description', 'notes', 'status', 'released', 'not-released']);
+      const { pos, opts } = flags(rest, ['description', 'next', 'notes', 'status', 'released', 'not-released']);
       if (!Object.keys(opts).length) return ops.show(ctx, pos[0]);
       return ops.setAbout(ctx, pos[0], {
-        description: str(opts.description), notes: str(opts.notes), status: str(opts.status),
+        description: str(opts.description), notes: str(opts.next ?? opts.notes), status: str(opts.status),
         released: opts['not-released'] ? false : str(opts.released),
       });
     }

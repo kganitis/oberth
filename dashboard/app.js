@@ -37,7 +37,7 @@ const STATUSES = { active: 'Active', paused: 'Paused', finished: 'Finished', ide
 const STATUS_MEANS = {
   active: 'being built, or being worked on now',
   paused: 'not working on it for now',
-  finished: 'does what it was built for and works fully; polish and extras may still come (in its notes)',
+  finished: 'does what it was built for and works fully; polish and extras may still come (in its Next)',
   idea: 'not started yet',
   released: 'out where anyone can use it (separate from the status)',
 };
@@ -674,7 +674,7 @@ async function drawAbout(p) {
   const html = `${recap ? recapCard(recap) : ''}<div class="sec about">
       <div class="about-head">${a.status ? stChip(a.status, p.id) : `<button class="chip none" data-stmenu="${esc(p.id)}" title="Set a status">No status</button>`}${releasedChip(a, p.id)}${a.released && a.releasedWhere ? `<span class="note">${esc(a.releasedWhere)}</span>` : ''}<button class="btn" data-about="edit">Edit</button></div>
       <p class="about-desc">${a.description ? esc(a.description) : '<span class="note">No description yet.</span>'}</p>
-      ${a.notes ? `<h4>Notes</h4><div class="about-notes">${esc(a.notes)}</div>` : ''}
+      ${a.notes ? `<h4>Next</h4><div class="about-notes">${esc(a.notes)}</div>` : ''}
     </div>
     <div class="sec"><h4>Ideas${pideas.length ? ` · ${pideas.length}` : ''}</h4>
       ${pideas.length ? `<div class="pideas">${pideas.map((i) => `<button data-ishow="${esc(i.id)}"><span class="ibulb">${typeof BULB === 'string' ? BULB : ''}</span><span>${esc(i.title)}</span><span class="note">${esc(ago(i.updatedAt))}</span></button>`).join('')}</div>` : ''}
@@ -701,6 +701,13 @@ function outsideCard(o) {
   return `<div class="sec"><h4>Outside</h4><dl class="kv" style="padding:0">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${when ? `<p class="note">Checked ${esc(ago(when))}</p>` : ''}</div>`;
 }
 
+// What the latest work was, from the newest commit or session, so "where was I" needs no notes kept by hand
+function lastDone(r) {
+  const c = r.commits[0], s = r.sessions[0];
+  if (c && (!s || c.time >= s.at)) return c.subject;
+  return s?.title;
+}
+
 function recapCard(r) {
   const left = r.left && [
     r.left.branch !== 'main' && r.left.branch !== 'master' && `on branch <code>${esc(r.left.branch)}</code>`,
@@ -712,8 +719,8 @@ function recapCard(r) {
   const mins = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? '' : m < 60 ? `${m} m` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} m`; };
   const row = (text, note) => `<li><span>${text}</span><span class="note">${esc(note)}</span></li>`;
   return `<div class="sec recap">
-    <h4>Where was I?${AI?.can.openNew ? `<button class="btn" data-act="resume" title="A new ${esc(AI.label)} session with this card and your notes typed in, ready to send">${AI_ICON} Resume in ${esc(AI.label)}</button>` : ''}</h4>
-    ${r.lastWorkAt ? `<p class="recap-when">Last worked on ${dateOf(r.lastWorkAt)} <span class="note">(${ago(r.lastWorkAt)})</span></p>` : ''}
+    <h4>Where was I?${AI?.can.openNew ? `<button class="btn" data-act="resume" title="A new ${esc(AI.label)} session with this card and what you want next typed in, ready to send">${AI_ICON} Resume in ${esc(AI.label)}</button>` : ''}</h4>
+    ${r.lastWorkAt ? `<p class="recap-when">Last worked on ${dateOf(r.lastWorkAt)} <span class="note">(${ago(r.lastWorkAt)})</span>${lastDone(r) ? `: ${esc(lastDone(r))}` : ''}</p>` : ''}
     ${r.prompt ? `<blockquote title="What you last asked ${esc(AI?.label ?? 'the assistant')} here">${esc(r.prompt.text)}</blockquote>` : ''}
     ${left?.length ? `<p class="recap-left">Left behind: ${left.join(', ')}</p>` : ''}
     ${r.sessions.length ? `<h5>Sessions</h5><ul>${r.sessions.map((s) => row(esc(s.title), mins(s.ms))).join('')}</ul>` : ''}
@@ -736,7 +743,7 @@ function editAbout(p) {
       <div class="rel-row"><label class="check"><input type="checkbox" name="released"${a.released ? ' checked' : ''}> Released <span class="note">anyone can use it</span></label>
         <label class="where">Where <input name="releasedWhere" maxlength="80" placeholder="PyPI, a website, an app store…" value="${esc(a.releasedWhere ?? '')}"></label></div>
       <div class="note hint">${esc(hintText(lastHints))}</div>
-      <label>Notes <span class="note">where you left off, what's next</span><textarea name="notes" rows="9" maxlength="4000">${esc(a.notes ?? '')}</textarea></label>
+      <label>Next <span class="note">what you plan, what is waiting on you, why it is paused; the history is in Where was I?</span><textarea name="notes" rows="9" maxlength="4000">${esc(a.notes ?? '')}</textarea></label>
       <div class="about-actions"><button class="btn go" type="submit">Save</button><button class="btn" type="button" data-about="cancel">Cancel</button></div>
     </form>`;
   $('#about-form [name=description]').focus();
@@ -1002,7 +1009,7 @@ function commands() {
 
 // Recall: what the typed words find across projects, listed after the commands, which arrive at once and stay on top
 const RECALL_MIN = 3;
-const RECALL_LABEL = { notes: 'notes', ideas: 'idea', sessions: 'session', code: 'code', docs: 'docs' };
+const RECALL_LABEL = { notes: 'About', ideas: 'idea', sessions: 'session', code: 'code', docs: 'docs' };
 let recall = { q: '', hits: [], note: '' };
 let recallTimer;
 function recallRows() {

@@ -167,7 +167,7 @@ export async function show(ctx: Ctx, arg?: string): Promise<string> {
     ['id', p.id], ['name', p.name], ['folder', info.folder], ['kind', p.kind], ['starts with', p.kind === 'library' ? '(nothing: no dev server)' : info.command],
     ['status', p.status + (p.url ? ` · ${whereAt(p, p.url)}` : '')], ['address', p.address], ['live site', info.liveUrl], ['stack', (f.stack ?? []).join(', ')], ['ships to', f.deploy],
     ['hidden', p.hidden || undefined], ['pinned', p.pinned || undefined],
-    ['description', a.description], ['about status', a.status], ['released', a.released ? a.releasedWhere ?? 'yes' : undefined], ['notes', a.notes],
+    ['description', a.description], ['about status', a.status], ['released', a.released ? a.releasedWhere ?? 'yes' : undefined], ['next', a.notes],
   ];
   const o = about.outside;
   if (o) rows.push(['outside', [
@@ -239,7 +239,7 @@ export async function agenda(ctx: Ctx): Promise<string> {
   return out.join('\n');
 }
 
-/** Code, docs, About notes and what was said in Claude sessions, across every project. */
+/** Code, docs, Abouts and what was said in Claude sessions, across every project. */
 export async function search(ctx: Ctx, query: string, opts: { project?: string; kind?: string } = {}): Promise<string> {
   const q = new URLSearchParams({ q: query });
   if (opts.project) q.set('project', (await resolveProject(ctx, opts.project)).id);
@@ -261,7 +261,7 @@ export async function recap(ctx: Ctx, arg?: string): Promise<string> {
   const p = await resolveProject(ctx, arg);
   const r = await ctx.api.get(`/api/projects/${enc(p.id)}/recap`);
   const out = [`${p.name}${r.lastWorkAt ? `, last worked on ${day(r.lastWorkAt)}` : ', no recorded work'}${p.about?.status ? ` (${p.about.status})` : ''}`];
-  if (p.about?.notes) out.push('', `Notes: ${p.about.notes}`);
+  if (p.about?.notes) out.push('', `Next: ${p.about.notes}`);
   if (r.prompt) out.push('', `Last prompt (${day(r.prompt.at)}): ${r.prompt.text}`);
   if (r.left) {
     const bits = [r.left.changed && `${r.left.changed} uncommitted file${r.left.changed === 1 ? '' : 's'}`, r.left.ahead && `${r.left.ahead} unpushed commit${r.left.ahead === 1 ? '' : 's'}`, r.left.stashes && `${r.left.stashes} stash${r.left.stashes === 1 ? '' : 'es'}`].filter(Boolean);

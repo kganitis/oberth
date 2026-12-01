@@ -40,7 +40,7 @@ Two levels deep means `<root>/x` and `<root>/group/x`. A top-level folder that i
 |---|---|
 | `agenda` | The Agenda view, the sidebar count, the menu bar's Needs you rows and notifications. |
 | `logbook` | The Logbook page, the weekly review, and the recording of commits and sessions (launches still show in today's strip). |
-| `recall` | Search across code, docs, notes and sessions (⌘K still finds projects and actions). |
+| `recall` | Search across code, docs, Abouts and sessions (⌘K still finds projects and actions). |
 | `ideas` | The Ideas view and every way to file one. |
 | `outside` | The background checks of released projects on GitHub, PyPI and their live sites. |
 | `proxy` | The stable addresses: pages open on their dev server's own port. |
@@ -53,7 +53,7 @@ Oberth keeps everything it knows in the same folder. You don't edit these by han
 | File | What |
 |---|---|
 | `token` | The secret the dashboard, CLI and menu bar send with each request. Created on first start; owner-only permissions. |
-| `about.json` | Each project's description, status, Released mark and notes. |
+| `about.json` | Each project's description, status, Released mark and Next (stored as `notes`). |
 | `settings.json` | Hidden and pinned projects, last launches. |
 | `agenda.json` | Asks and what was put off with Later. |
 | `ideas.json` | The Ideas notebook. |

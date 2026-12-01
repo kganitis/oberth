@@ -11,14 +11,14 @@ Every Claude Code session has Oberth's MCP server (`oberth`, registered by `scri
 - `oberth list`: every project with its kind, run state, and About status.
 - `oberth show`: what Oberth knows about this project: kind, the command it starts, live site, stack, About.
 - `oberth check`: launches the project without opening a browser, waits for a page (up to 3 minutes, an install included), checks that the page answers, stops it again, and reports missing About fields. Before launching it prints Oberth's pre-flight findings, if any: dependencies out of date with the lockfile (Launch installs those first), Python packages a `.venv` launch needs that aren't in that venv, a Node version that `.nvmrc`, `.node-version` or `engines.node` rules out, a program the launch needs that isn't there (`hugo`, `python3`, a `.venv/bin/…` named in `.oberth.json`), or a port the project names (`--port`, `-p`, `PORT=`, `url`) already held by something else. `oberth show` lists them too. Exit code 0 means integrated correctly, 1 means problems were listed, 2 means the project couldn't be found or the service is down.
-- `oberth about --description … --status … --notes … [--released WHERE | --not-released]`: changes only the fields given.
+- `oberth about --description … --status … --next … [--released WHERE | --not-released]`: changes only the fields given.
 - `oberth ask "…" [--detail …] [--project id|path]`: leaves something for the owner on the Agenda (see below).
 - `oberth asks`: this project's open asks, with their ids.
 - `oberth done <id>`: closes an ask.
 - `oberth idea "…" [--note …] [--project id|path|oberth | --here]`, `oberth idea <id> --note …`, `oberth ideas [--project … | --here]`: the owner's Ideas notebook (see below).
 - `oberth agenda`: everything waiting for the owner, across all projects.
-- `oberth search "exact words" [--project id|path] [--kind code|docs|notes|sessions]`: finds them in every project's code, docs and About notes, and in what was said in assistant sessions. Sessions come with their transcript's path. Use it for "where did we solve this before?".
-- `oberth recap`: where the project was left: its notes, the owner's last prompt there, what is uncommitted, unpushed or stashed, recent sessions and commits.
+- `oberth search "exact words" [--project id|path] [--kind code|docs|notes|sessions]`: finds them in every project's code, docs and Abouts, and in what was said in assistant sessions. Sessions come with their transcript's path. Use it for "where did we solve this before?".
+- `oberth recap`: where the project was left: what the owner plans next, the owner's last prompt there, what is uncommitted, unpushed or stashed, recent sessions and commits.
 - `oberth launch [--open]`: starts the dev server the way the dashboard does and waits until it serves a page (up to 3 minutes), then gives its URL, or why it failed with the end of its log. The browser opens only with `--open`.
 - `oberth output [--lines N]` (`oberth log` still works): the dev server's state, the errors Oberth counted since launch, and the end of its output.
 - `oberth stop`: stops a dev server Oberth started. One started outside Oberth is left alone.
@@ -77,11 +77,11 @@ What can break behind a different address, and what to do:
 
 ## About: what each project says about itself
 
-Kept in Oberth's state, never in the project. Limits: description 200 characters, notes 4000, Released "where" 80.
+Kept in Oberth's state, never in the project. Limits: description 200 characters, next 4000, Released "where" 80.
 
 - `description`: one line on what it is.
-- `status`: `active` (being built or worked on now), `paused` (not worked on for now), `finished` (does what it was built for and works fully; polish and extras may still come and go in the notes), `idea` (not started yet).
-- `notes`: where it was left and what is next, in plain sentences.
+- `status`: `active` (being built or worked on now), `paused` (not worked on for now), `finished` (does what it was built for and works fully; polish and extras may still come and go in its Next), `idea` (not started yet).
+- `next` (`--next`; stored as `notes`, and `--notes` still works): what the owner plans, what is waiting on them, and why it is paused, in plain sentences. Not a history of the work: git and `recap` have that, so a commit never makes it stale. Change it when the plans change.
 - Released (`--released "PyPI, name 1.2.0"` or `"live at example.com"`): out where anyone can use it. Separate from the status; set it only when the owner says it is released.
 
 Write them like the existing entries (`oberth list`, `oberth show <id>`): plain, short, no marketing.

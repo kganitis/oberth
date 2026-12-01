@@ -59,8 +59,6 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 const pathEnv = basePath(resolveNodeBin());
 let app: ReturnType<typeof createApp>;
 const activity = new ActivityLog(config.stateDir);
-const notesFacts = () => new Map(Object.entries(loadAbout(config.stateDir)).flatMap(([id, a]) =>
-  a.notes && a.updatedAt ? [[id, { updatedAt: a.updatedAt, work: activity.workSince(id, a.updatedAt) }] as const] : []));
 // CI=1 keeps test runners (vitest, jest) in run-once mode and tools from prompting
 const scripts = new ScriptRunner({ logDir: config.logDir, stateDir: config.stateDir, env: { ...baseEnv(pathEnv), CI: '1' }, onFinish: (id, name, r) => app.onScript(id, name, r) });
 // released work seen from outside (outside.ts): only projects marked Released, and of those the public GitHub repo,
@@ -85,7 +83,6 @@ const sessions = assistant.sessions;
 let reviewNow: AgendaItem | undefined;
 const sources: AgendaSources = {
   git: gitFacts,
-  notes: notesFacts,
   ...(sessions ? { sessions: () => sessions.scan(), liveSessions: sessions.live, pending: (s) => sessions.pending(s) } : {}),
   ...(on.backup ? { backup: () => readBackupStatus(config.backup.log) } : {}),
   ...(outside ? { outside: () => outside.items(), outsideError: () => outside.githubError() } : {}),

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addAsk, Agenda, bringBack, buildAgenda, cleanAsk, closeAsk, fixFor, loadAgendaState, notesItem, openAsks, putOffLater, THRESHOLDS, type AgendaInputs, type AgendaState } from '../service/agenda.ts';
+import { addAsk, Agenda, bringBack, buildAgenda, cleanAsk, closeAsk, fixFor, loadAgendaState, openAsks, putOffLater, THRESHOLDS, type AgendaInputs, type AgendaState } from '../service/agenda.ts';
 import type { ClaudeSession } from '../service/claudesessions.ts';
 import type { GitFacts } from '../service/gitinfo.ts';
 
@@ -15,7 +15,7 @@ const session = (over: Partial<ClaudeSession> = {}): ClaudeSession => ({
 });
 const blocked = { status: 'blocked', needsAction: 'Answer me', detail: 'stuck', forUuid: 'u1' };
 const inputs = (over: Partial<AgendaInputs> = {}): AgendaInputs => ({
-  notes: new Map(), roots: ['/dev'], projects: [{ id: 'app', name: 'App', dir: '/dev/app' }, { id: 'g__one', name: 'One', dir: '/dev/group/one' }, { id: 'quiet', name: 'Quiet', dir: '/dev/quiet', hidden: true }],
+  roots: ['/dev'], projects: [{ id: 'app', name: 'App', dir: '/dev/app' }, { id: 'g__one', name: 'One', dir: '/dev/group/one' }, { id: 'quiet', name: 'Quiet', dir: '/dev/quiet', hidden: true }],
   sessions: [], live: new Set(), pending: new Map(), git: new Map(), backup: null, ...over,
 });
 const build = (over: Partial<AgendaInputs> = {}, s = state(), now = NOW) => buildAgenda(inputs(over), s, now);
@@ -115,12 +115,11 @@ test('fix: git and notes items carry a message for an assistant that asks before
   assert.match(fix('unpushed'), /2 commits not pushed .*Push only when I say so\./);
   assert.match(fix('uncommitted'), /5 files not committed .*Don't commit or discard anything until I say so\./);
   assert.match(fix('stash'), /1 stash left behind.*Don't apply or drop any until I say so\./);
-  for (const k of ['unpushed', 'uncommitted', 'stash']) assert.match(fix(k), /update them with set_about in the same go/, `${k} ends with the About`);
+  for (const k of ['unpushed', 'uncommitted', 'stash']) assert.doesNotMatch(fix(k), /About/, `${k} leaves the About alone: it holds plans, not history`);
   assert.equal(a.needs[0].fix, undefined, 'a session opens itself');
   const base = { level: 'needs' as const, source: 'outside' as const, projectId: 'app', where: 'App', since: NOW, fingerprint: '1' };
   assert.match(fixFor({ ...base, key: 'outside:site:app', title: 'app.example is down', detail: 'answers 502', action: { kind: 'url', url: 'https://app.example' } })!, /down: app\.example is down \(answers 502\).*before changing or redeploying/);
   assert.match(fixFor({ ...base, key: 'outside:me/app#4', title: 'Crash', detail: 'Issue #4 from sam', action: { kind: 'url', url: 'https://github.com/me/app/issues/4' } })!, /Issue #4 from sam, "Crash" \(https:\/\/github\.com\/me\/app\/issues\/4\).*Don't post anything/);
-  assert.match(fixFor({ ...base, level: 'look', source: 'notes', key: 'notes:app', title: 'About notes are older than the latest work', detail: 'Saved 1 Nov, then 3 commits', action: { kind: 'tab', tab: 'about' } })!, /\(Saved 1 Nov, then 3 commits\).*set_about.*Keep my own wording/);
   assert.equal(fixFor({ ...base, key: 'outside:growth:app', title: '2 new stars this week', action: { kind: 'url', url: 'https://github.com/me/app' } }), undefined);
   assert.equal(fixFor({ ...base, key: 'backup', projectId: undefined, title: 'x', action: { kind: 'backup-log' } }), undefined);
 });
@@ -249,7 +248,7 @@ test('loadAgendaState survives a missing or broken file', () => {
 });
 
 const sources = (o: { files: number; parsed: number; summaries: number; backup?: any }) => ({
-  sessions: () => ({ sessions: [], files: o.files, parsed: o.parsed, summaries: o.summaries }), liveSessions: async () => new Set<string>(), pending: () => undefined, git: async () => null, backup: () => o.backup ?? null, notes: () => new Map(),
+  sessions: () => ({ sessions: [], files: o.files, parsed: o.parsed, summaries: o.summaries }), liveSessions: async () => new Set<string>(), pending: () => undefined, git: async () => null, backup: () => o.backup ?? null,
 });
 
 test('health says when session files exist but cannot be read, and when the backup log is unavailable', async () => {
@@ -266,7 +265,7 @@ test('health says when session files exist but cannot be read, and when the back
 test('sessions are read at most every 5 seconds and git every 30', async () => {
   let now = NOW, s = 0, g = 0;
   const a = new Agenda({ stateDir: mkdtempSync(join(tmpdir(), 'agenda-')), roots: ['/dev'], now: () => now, sources: {
-    sessions: () => { s++; return { sessions: [], files: 0, parsed: 0, summaries: 0 }; }, liveSessions: async () => new Set(), pending: () => undefined, git: async () => { g++; return null; }, backup: () => null, notes: () => new Map(),
+    sessions: () => { s++; return { sessions: [], files: 0, parsed: 0, summaries: 0 }; }, liveSessions: async () => new Set(), pending: () => undefined, git: async () => { g++; return null; }, backup: () => null,
   } });
   const projects = [{ id: 'app', name: 'App', dir: '/dev/app' }];
   await a.view(projects); await a.view(projects);
@@ -276,31 +275,10 @@ test('sessions are read at most every 5 seconds and git every 30', async () => {
   assert.deepEqual([s, g], [3, 2]);
 });
 
-test('notes: flagged once work clearly follows them and has settled', () => {
-  const day = 86_400_000, hour = 3_600_000, now = 100 * day;
-  const p = { id: 'app', name: 'App', dir: '/dev/app' };
-  const facts = (savedAgo: number, workedAgo?: number) => ({ updatedAt: now - savedAgo, work: workedAgo === undefined ? undefined : { lastAt: now - workedAgo, commits: 3, turns: 1 } });
-  assert.equal(notesItem(p, facts(5 * day), now), undefined, 'no work since');
-  assert.equal(notesItem(p, facts(3 * day, 3 * day - hour / 2), now), undefined, 'the commit right after saving');
-  assert.equal(notesItem(p, facts(3 * day, hour), now), undefined, 'still being worked on');
-  const it = notesItem(p, facts(5 * day, 2 * day), now)!;
-  assert.deepEqual([it.key, it.level, it.source, it.projectId, it.action], ['notes:app', 'look', 'notes', 'app', { kind: 'tab', tab: 'about' }]);
-  assert.equal(it.since, now - 2 * day);
-  assert.match(it.detail!, /then 3 commits and 1 Claude turn, the latest on/);
-  assert.ok(notesItem(p, facts(8 * day, hour), now), 'worked on daily, but the notes are over a week old');
-});
-
-test('notes: the detail names only what happened, Later survives new work, a hidden project makes no item', () => {
-  const day = 86_400_000, now = 100 * day, updatedAt = now - 5 * day;
-  const it = notesItem({ id: 'app', name: 'App', dir: '/dev/app' }, { updatedAt, work: { lastAt: now - 2 * day, commits: 0, turns: 2 } }, now)!;
-  assert.match(it.detail!, /then 2 Claude turns, the/);
-  const notes = (lastAt: number) => new Map([['app', { updatedAt, work: { lastAt, commits: 1, turns: 0 } }], ['quiet', { updatedAt, work: { lastAt, commits: 1, turns: 0 } }]]);
-  const keys = (l: { look: { key: string }[] }) => l.look.map((x) => x.key);
-  const none = { asks: [], later: {} };
-  const shown = buildAgenda(inputs({ notes: notes(now - 2 * day) }), none, now);
-  assert.deepEqual(keys(shown), ['notes:app']);
-  const held = { asks: [], later: { 'notes:app': { until: now + day, fingerprint: String(updatedAt) } } };
-  assert.deepEqual(keys(buildAgenda(inputs({ notes: notes(now - 1.5 * day) }), held, now)), []);
+test('new work never flags the About: it holds plans, not history', () => {
+  const git = new Map([['app', facts({ ahead: 0, changed: 0 })]]);
+  assert.equal(build({ git }).look.length, 0);
+  assert.ok(!('notes' in inputs()), 'no notes source');
 });
 
 test('outside-world items join the list, except for hidden projects', () => {

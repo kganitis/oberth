@@ -137,7 +137,7 @@ test('every tool has a name, a description and an object schema whose required f
 test('a tool answers as text; failures come back as the tool result with isError, not as protocol errors', async () => {
   const { ctx } = devTree();
   const posts: [string, unknown][] = [];
-  const api = fakeApi({ '/api/projects': [proj('app', { about: { status: 'active' } })], '/api/projects/app/asks': { id: 'k1', text: 'Review it' } }, posts);
+  const api = fakeApi({ '/api/projects': [proj('app', { about: { status: 'active' } })], '/api/projects/app/asks': { id: 'k1', text: 'Review it' }, '/api/projects/app/about': { about: { status: 'active' } } }, posts);
   const handle = createMcp({ ...ctx(api), sessionId: 's-1' }, '1', () => {});
   const list: any = await handle(rpc(1, 'tools/call', { name: 'projects', arguments: {} }));
   assert.match(list.result.content[0].text, /^app\s+app\s+stopped\s+active$/);
@@ -158,6 +158,12 @@ test('a tool answers as text; failures come back as the tool result with isError
   assert.equal(((await handle(rpc(5, 'tools/call', { name: 'rm', arguments: {} }))) as any).error.code, -32602);
   const bad: any = await handle(rpc(6, 'tools/call', { name: 'set_about', arguments: { project: 'app', released: true } }));
   assert.equal(bad.result.isError, true);
+  // next is what the About holds as its plans; notes, its old name, still works
+  for (const [id, args] of [[7, { next: 'Waiting on my pick.' }], [8, { notes: 'Waiting on my pick.' }]] as const) {
+    await handle(rpc(id, 'tools/call', { name: 'set_about', arguments: { project: 'app', ...args } }));
+    assert.deepEqual((posts.find(([path]) => path === '/api/projects/app/about')?.[1] as any)?.notes, 'Waiting on my pick.');
+    posts.length = 0;
+  }
 });
 
 test('a long tool reports progress when the client asked for it', async () => {

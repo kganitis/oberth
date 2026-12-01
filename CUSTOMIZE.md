@@ -214,7 +214,7 @@ Run all of this, and fix what fails before installing:
 
 ## 7. Install
 
-With your person's go-ahead, move the trial's config and About notes to the real state folder, set the real ports (or remove both fields for the defaults), and install:
+With your person's go-ahead, move the trial's config and Abouts to the real state folder, set the real ports (or remove both fields for the defaults), and install:
 
 ```bash
 mkdir -p ~/Library/Application\ Support/oberth
