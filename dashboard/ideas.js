@@ -60,8 +60,8 @@ function ideaRow(i, kind) {
   const first = i.notes[0];
   const meta = [
     i.projectId && (t?.project ? `<button class="chip proj" data-iact="proj" title="Open ${esc(t.name)}">${esc(t.name)}</button>` : `<span class="chip proj">${esc(t?.name ?? `${i.projectId} (gone)`)}</span>`),
-    kind === 'done' ? `<span>${i.started?.claude ? `started in ${AIL ? `a ${esc(AIL)}` : 'an assistant'} session` : 'marked done'} ${esc(dateOf(i.started.at))}</span>`
-      : kind === 'dropped' ? `<span>dropped ${esc(dateOf(i.droppedAt ?? i.updatedAt))}</span>` : `<span>${esc(ago(i.updatedAt))}</span>`,
+    kind === 'done' ? `<span>${i.started?.claude ? `Started in ${AIL ? `a ${esc(AIL)}` : 'an assistant'} session` : 'Marked done'} ${esc(dateOf(i.started.at))}</span>`
+      : kind === 'dropped' ? `<span>Dropped ${esc(dateOf(i.droppedAt ?? i.updatedAt))}</span>` : timeHtml(i.updatedAt, true),
     i.notes.length ? `<span>${i.notes.length} note${i.notes.length === 1 ? '' : 's'}</span>` : '',
     ...i.links.slice(0, 3).map((u) => `<a class="chip link" href="${esc(u)}" target="_blank" rel="noopener">↗ ${esc(host(u))}</a>`),
     i.sessionId && AIL ? `<button class="chip c" data-iact="session" title="Open the ${esc(AIL)} session this came from">from a ${esc(AIL)} session</button>`
@@ -73,7 +73,7 @@ function ideaRow(i, kind) {
     : `${t?.project ? '<button class="btn quiet" data-iact="proj">Open project</button>' : ''}<button class="btn quiet" data-iact="restore" title="Back to the open ideas">Reopen</button>`;
   const targets = [['', 'New project'], ...projects.filter((p) => !p.hidden || p.id === i.projectId).map((p) => [p.id, p.name]).sort((a, b) => a[1].localeCompare(b[1])), ['oberth', 'Oberth']];
   const thread = open ? `
-      <div class="ithread">${i.notes.map((n) => `<div><span class="when">${esc(dateOf(n.at))} · ${esc(SOURCE[n.source] ?? n.source)}</span><p>${linkify(n.text)}</p></div>`).join('') || '<div class="note">No notes yet.</div>'}</div>
+      <div class="ithread">${i.notes.map((n) => `<div><span class="when">${timeHtml(n.at, true)}<span class="src">from the ${esc(SOURCE[n.source] ?? n.source)}</span></span><p>${linkify(n.text)}</p></div>`).join('') || '<div class="note">No notes yet.</div>'}</div>
       <div class="iaddnote"><textarea data-inote rows="1" maxlength="4000" placeholder="Add a note or a link…"></textarea><button class="btn" data-iact="note">Add note</button>
         <select data-imove title="Move it to a project, or make it a new-project idea">${targets.map(([v, n]) => `<option value="${esc(v)}"${(i.projectId ?? '') === v ? ' selected' : ''}>${v === '' ? 'For: new project' : `For: ${esc(n)}`}</option>`).join('')}</select>
         <button class="btn quiet" data-iact="rename">Rename</button></div>` : '';
@@ -86,7 +86,7 @@ function ideaRow(i, kind) {
 
 function startedRow(s) {
   const p = projects.find((x) => x.id === s.id);
-  const when = s.startedAt ? `started ${dateOf(s.startedAt)}${s.fromIdea ? ` from “${esc(s.fromIdea)}”` : ''}` : p?.recency ? `last worked on ${esc(ago(p.recency))}` : '';
+  const when = s.startedAt ? `Started ${dateOf(s.startedAt)}${s.fromIdea ? ` from “${esc(s.fromIdea)}”` : ''}` : p?.recency ? `Last worked on ${esc(ago(p.recency))}` : '';
   return `<div class="irow past started" data-sid="${esc(s.id)}">
     ${p ? `<img class="iico" src="${iconSrc(p)}" alt="">` : `<span class="ibulb">${BULB}</span>`}<h3>${esc(s.name)}</h3>
     <div class="iacts"><button class="btn ghost" data-iact="open-started">Open</button></div>
@@ -95,13 +95,13 @@ function startedRow(s) {
 }
 
 function isection(title, sub, rows, empty) {
-  return `<section class="icard"><h2>${esc(title)} <span class="count">${rows.length ? `· ${rows.length}` : ''}</span><span class="sub">${esc(sub)}</span></h2>
+  return `<section class="icard"><h2>${esc(title)}<span class="sub">${esc(capital(sub))}</span></h2>
     <div class="list">${rows.join('') || `<div class="iempty">${empty}</div>`}</div></section>`;
 }
 function ifold(key, title, rows) {
   if (!rows.length) return '';
   const shut = !folded.has(key); // folded by default: for these keys the remembered set means open
-  return `<section class="icard${shut ? ' folded' : ''}"><h2 class="fold" data-fold="${key}" tabindex="0" role="button" aria-expanded="${!shut}"><span class="caret"></span>${esc(title)} <span class="count">· ${rows.length}</span></h2><div class="list">${rows.join('')}</div></section>`;
+  return `<section class="icard${shut ? ' folded' : ''}"><h2 class="fold" data-fold="${key}" tabindex="0" role="button" aria-expanded="${!shut}"><span class="caret"></span>${esc(title)}<span class="order">${capital(say(rows.length))} idea${rows.length === 1 ? '' : 's'}</span></h2><div class="list">${rows.join('')}</div></section>`;
 }
 
 /** A note being typed, a menu open or a rename under way: a redraw would lose it. */
@@ -113,11 +113,7 @@ const ideasBusy = () => {
 function renderIdeas(force = false) {
   fillFor();
   if (!ideas || !inIdeas()) return;
-  $('#ideas-sum').innerHTML = [
-    `<b>${ideas.newProjects.length}</b> new project${ideas.newProjects.length === 1 ? '' : 's'}`,
-    `<b>${ideas.forProjects.length}</b> for existing ones`,
-    ideas.started.length && `<b>${ideas.started.length}</b> started`,
-  ].filter(Boolean).join(' · ');
+  $('#ideas-sum').innerHTML = ''; // the sections say what there is; no row of counts beside the title
   const html = [
     isection('New projects', 'no folder yet', ideas.newProjects.map((i) => ideaRow(i, 'open')), 'None yet: type one above.'),
     isection('For existing projects', 'to do later in a project', ideas.forProjects.map((i) => ideaRow(i, 'open')), 'None yet: pick a project next to the box above, or add one from a project’s About tab.'),
@@ -193,7 +189,7 @@ function updatePath() {
   const ok = /^[a-z0-9][a-z0-9-]{0,40}$/.test(f.value);
   const taken = projects.some((p) => p.id === id);
   $('#idea-path').innerHTML = !ok ? '<span class="bad">Use lower case letters, digits and dashes, starting with a letter or digit.</span>'
-    : `Creates <b>${esc(g.path)}/${esc(f.value)}</b> · ${taken ? '<span class="bad">already a project</span>' : 'free'}`;
+    : `Creates <b>${esc(g.path)}/${esc(f.value)}</b>${taken ? ', <span class="bad">but that is already a project</span>' : ''}`;
 }
 
 // ---------- events ----------

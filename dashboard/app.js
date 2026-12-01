@@ -288,19 +288,19 @@ function summary(visible) {
 
 const mainLabel = (it, p) => ({ session: 'Open session', assistant: p?.assistant ? 'Open session' : 'New session', tab: it.action.tab === 'about' ? 'About' : 'Git', 'backup-log': 'Show log', url: it.action.url?.startsWith('https://github.com/') ? 'Open on GitHub' : 'Open site', review: 'Open review' })[it.action.kind];
 
-const backOn = (ms) => new Date(ms).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+const backOn = (ms) => new Date(ms).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
 
 function agendaRow(it) {
   const p = projects.find((x) => x.id === it.projectId);
   const held = !!it.laterUntil;
-  // a held item keeps its level's look, toned down; the orange edge stays for what is in Needs you now
+  // a held item keeps its level's look, toned down; Needs you is said by its heading, in orange
   const needs = it.level === 'needs' && !held;
-  const age = held ? `<span class="age" title="Put off with Later; it comes back by itself then, or sooner if it changes">back ${esc(backOn(it.laterUntil))}</span>` : `<span class="age">${esc(ago(it.since))}</span>`;
+  const age = held ? `<span class="age" title="Put off with Later; it comes back by itself then, or sooner if it changes">Back on ${esc(backOn(it.laterUntil))}</span>` : `<span class="age">${timeHtml(it.since, true)}</span>`;
   const acts = held ? '<button class="later" data-ag="back">Bring back</button>'
     : `${it.source === 'ask' ? '<button class="later" data-ag="done">Done</button>' : ''}<button class="later" data-ag="later">Later</button>`;
   return `<div class="arow ${needs ? 'needs' : 'quiet'}${held ? ' held' : ''}" data-agkey="${esc(it.key)}"${p ? ` data-agid="${esc(p.id)}"` : ''}>
     ${p ? `<img src="${iconSrc(p)}" alt="">` : `<span class="badge">${WARN}</span>`}
-    <div><div class="t">${esc(it.title)}</div><div class="p">${esc(it.where)}${held && it.level === 'needs' ? ' · was in Needs you' : ''}${it.detail ? ` · ${esc(it.detail)}` : ''}</div></div>
+    <div><div class="t">${esc(it.title)}</div><div class="p"><b>${esc(it.where)}</b>${held && it.level === 'needs' ? '<span>Was in Needs you</span>' : ''}${it.detail ? `<span>${esc(it.detail)}</span>` : ''}</div></div>
     ${age}
     <span class="mains">${it.fix && AI?.can.openNew ? `<button class="btn" data-ag="fix" title="${esc(`A new ${AI.label} session in ${it.where}, with this typed in for you to read and send:\n\n${it.fix}`)}">Ask ${esc(AI.label)}</button>` : ''}
     <button class="btn ${needs ? 'go' : ''}" data-ag="open">${esc(mainLabel(it, p))}</button></span>
@@ -316,7 +316,14 @@ function renderAgenda() {
   $('#ag-needs-box').hidden = !agenda.needs.length;
   $('#ag-look-box').hidden = !agenda.look.length;
   $('#ag-later-box').hidden = !later.length;
-  // no counts beside the headings: the items are right there, and the sidebar dot says how many on hover
+  // no bare counts beside the headings: a folded list says what it holds in words, Later when it comes back
+  const things = (n) => `${capital(say(n))} thing${n === 1 ? '' : 's'}`;
+  $('#ag-look-note').textContent = agenda.look.length ? things(agenda.look.length) : '';
+  const back = later.length ? Math.min(...later.map((it) => it.laterUntil)) : 0;
+  $('#ag-later-note').textContent = later.length ? `${things(later.length)}, back from ${backOn(back)}` : '';
+  // the Agenda on its own, with nothing that needs you: say so, and when what was put off comes back
+  $('#ag-calm').hidden = agenda.needs.length > 0 || (!agenda.look.length && !later.length);
+  $('#ag-calm-later').textContent = later.length ? `${capital(say(later.length))} thing${later.length === 1 ? ' is' : 's are'} put off until ${backOn(back)}. ${later.length === 1 ? 'It comes' : 'They come'} back by ${later.length === 1 ? 'itself' : 'themselves'} then, or sooner if ${later.length === 1 ? 'it changes' : 'they change'}.` : '';
   const nNeeds = agenda.needs.length;
   if ($('#nav-need')) { $('#nav-need').textContent = nNeeds || ''; $('#nav-need').title = nNeeds ? `${capital(say(nNeeds))} thing${nNeeds === 1 ? ' needs' : 's need'} you` : ''; }
   $('#ag-health').hidden = !notes.length;
@@ -1177,6 +1184,16 @@ refresh().then(() => {
   // the menu's "Restart for phone…" lands here to show the QR code
   if (params.get('phone') === '1') $('#d-acts [data-act="phone"]')?.click();
 });
+// When the dashboard's own files change on disk (an update), the page reloads itself, unless something is being
+// typed or a sheet is open; it tries again on the next check.
+const UI_VERSION = document.querySelector('meta[name="oberth-ui"]')?.content;
+async function checkUi() {
+  if (!UI_VERSION) return;
+  try { const r = await fetch('/api/ui'); if (!r.ok || (await r.json()).version === UI_VERSION) return; } catch { return; }
+  const busy = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '') || aboutEditing || !$('#veil').hidden || !$('#idea-veil').hidden || [...document.querySelectorAll('textarea')].some((t) => t.value);
+  if (!busy) location.reload();
+}
+setInterval(checkUi, 5000);
 setInterval(refresh, 2000);
 setInterval(refreshActivity, 5000);
 setInterval(refreshAgenda, 5000);

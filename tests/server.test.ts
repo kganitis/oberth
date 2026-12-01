@@ -1,6 +1,6 @@
 import { test, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -805,6 +805,18 @@ test('sidebar: every page gets the one shared sidebar, the same links, with its 
   assert.deepEqual(about.links, home.links);
   assert.deepEqual([home.current, logbook.current, about.current], [['Projects'], ['Logbook'], ['About']]);
   assert.ok(!(await s.call('GET', '/about')).body.includes('oberth-token'), 'the About page still carries no token');
+});
+
+test('ui version: pages carry the version of their files, and it changes when a file changes on disk, so open pages can reload', async () => {
+  const dir = makeTree({ 'index.html': '<html><head><title>x</title></head><body></body></html>', 'logbook.html': '<html><head></head><body></body></html>', 'app.js': '', 'style.css': '' });
+  const s = setup({ dashboardDir: dir });
+  const version = async () => JSON.parse((await s.call('GET', '/api/ui')).body).version;
+  const before = await version();
+  assert.match(before, /^\d+$/);
+  for (const page of ['/', '/logbook']) assert.ok((await s.call('GET', page)).body.includes(`<meta name="oberth-ui" content="${before}">`), page);
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(join(dir, 'app.js'), later, later);
+  assert.notEqual(await version(), before, 'a changed file gives a new version');
 });
 
 test('sidebar counts: every page is served with the Needs you and Ideas counts, the script-free About page included', async () => {

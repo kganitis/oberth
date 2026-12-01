@@ -38,7 +38,7 @@ test('reviewItem: Worth a look, opening the review; nothing for an empty week', 
   const r = buildReview(week(), [proj('old', { lastAt: NOW - 40 * DAY }), proj('a', { released: true })], NOW);
   const it = reviewItem(r)!;
   assert.deepEqual([it.key, it.level, it.title, it.fingerprint, it.action], ['review:2026-11-02', 'look', 'Last week in review', '2026-11-02', { kind: 'review', start: '2026-11-02' }]);
-  assert.equal(it.detail, '3 h 10 m with Claude across 2 projects, 6 commits · 1 project untouched for 21+ days · 1 Released project changed');
+  assert.equal(it.detail, '3 h 10 m with your assistant across 2 projects, and 6 commits. 1 project untouched for 21+ days. 1 Released project changed.');
   assert.equal(reviewItem(buildReview(week([]), [], NOW)), undefined);
 });
 

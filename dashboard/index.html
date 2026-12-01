@@ -21,16 +21,17 @@
     <section id="agenda" hidden>
       <div id="ag-needs-box"><h2>Needs you</h2><div class="list" id="ag-needs"></div></div>
       <p class="agnote" id="ag-health" hidden></p>
-      <div id="ag-look-box"><h2 class="fold" data-fold="agenda:look" tabindex="0" role="button"><span class="caret"></span>Worth a look</h2><div class="list" id="ag-look"></div></div>
-      <div id="ag-later-box"><h2 class="fold" data-fold="agenda:later" tabindex="0" role="button"><span class="caret"></span>Put off with Later</h2><div class="list" id="ag-later"></div></div>
+      <div class="agcalm" id="ag-calm" hidden><p>Nothing needs you.</p><p class="note" id="ag-calm-later"></p></div>
+      <div id="ag-look-box"><h2 class="fold" data-fold="agenda:look" tabindex="0" role="button"><span class="caret"></span>Worth a look<span class="order" id="ag-look-note"></span></h2><div class="list" id="ag-look"></div></div>
+      <div id="ag-later-box"><h2 class="fold" data-fold="agenda:later" tabindex="0" role="button"><span class="caret"></span>Put off with Later<span class="order" id="ag-later-note"></span></h2><div class="list" id="ag-later"></div></div>
     </section>
-    <p class="lbempty" id="ag-empty">Nothing is waiting for you.</p>
+    <p class="lbempty" id="ag-empty">Nothing needs you, and nothing else is waiting.</p>
     <div id="ideas-view" hidden>
       <p class="ilead">Your notebook: nothing here is waiting for you.</p>
       <form class="icapture" id="idea-capture" autocomplete="off">
         <div class="r1"><input id="idea-title" maxlength="120" placeholder="An idea, in a few words…" aria-label="New idea"><select id="idea-for" aria-label="For"></select><button class="btn go">Add</button></div>
         <textarea id="idea-note" rows="3" maxlength="4000" placeholder="A note or a link (optional)" hidden></textarea>
-        <span class="note"><kbd>↵</kbd> saves · <kbd>⇧↵</kbd> adds a note · also from <code>oberth idea</code>, agent sessions, a project's About tab, and the menu bar</span>
+        <span class="note"><kbd>↵</kbd> saves, <kbd>⇧↵</kbd> adds a note. Ideas also come in from <code>oberth idea</code>, agent sessions, a project's About tab and the menu bar.</span>
       </form>
       <div id="ideas-list"></div>
     </div>

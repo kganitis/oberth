@@ -97,6 +97,8 @@ function tail(file: string, bytes = 16_384): string {
 }
 
 const STATIC: Record<string, string> = { '/app.js': 'text/javascript', '/ideas.js': 'text/javascript', '/logbook.js': 'text/javascript', '/style.css': 'text/css', '/logo.svg': 'image/svg+xml', '/emblem.svg': 'image/svg+xml' };
+/** The pages' files: when any of them changes on disk, open pages reload themselves (uiVersion). */
+const UI_FILES = ['index.html', 'logbook.html', 'about.html', 'sidebar.html', ...Object.keys(STATIC).map((p) => p.slice(1))];
 const portOf = (url?: string): number | undefined => (url ? Number(new URL(url).port) || undefined : undefined);
 
 /** Log bytes sent when the dashboard opens a log without an offset. */
@@ -476,6 +478,13 @@ export function createApp(deps: AppDeps) {
     return html.replace('<!--sidebar-->', nav);
   }
 
+  /** The newest change time of the dashboard's files, so a page left open can tell it is out of date. */
+  function uiVersion(): string {
+    let newest = 0;
+    for (const f of UI_FILES) { try { newest = Math.max(newest, statSync(join(deps.dashboardDir, f)).mtimeMs); } catch { /* a dashboard without it */ } }
+    return String(Math.round(newest));
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!hostOk(req, port)) throw new HttpError(403, 'forbidden');
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
@@ -486,11 +495,13 @@ export function createApp(deps: AppDeps) {
       if (path === '/logbook' && !on('logbook')) throw offError('logbook');
       if (path === '/' || path === '/logbook') {
         const html = (await withSidebar(readFileSync(join(deps.dashboardDir, path === '/' ? 'index.html' : 'logbook.html'), 'utf8'), path === '/' ? 'projects' : 'logbook'))
-          .replace('<head>', `<head>\n<meta name="oberth-token" content="${deps.token}">\n<meta name="oberth-config" content="${attr(JSON.stringify(setup()))}">`);
+          .replace('<head>', `<head>\n<meta name="oberth-token" content="${deps.token}">\n<meta name="oberth-config" content="${attr(JSON.stringify(setup()))}">\n<meta name="oberth-ui" content="${uiVersion()}">`);
         return send(res, 200, html, 'text/html; charset=utf-8');
       }
       // what the pages and the menu bar adapt to: the assistant (or none), the editor, the browser, the modules
       if (path === '/api/config') return json(res, setup());
+      // the version of the pages' files; an open page reloads when it changes (no token: it says nothing private)
+      if (path === '/api/ui') return json(res, { version: uiVersion() });
       // still no script and no token: only the sidebar is put in
       if (path === '/about') return send(res, 200, await withSidebar(readFileSync(join(deps.dashboardDir, 'about.html'), 'utf8'), 'about'), 'text/html; charset=utf-8');
       if (STATIC[path]) return send(res, 200, readFileSync(join(deps.dashboardDir, path.slice(1))), STATIC[path]);

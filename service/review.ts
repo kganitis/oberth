@@ -83,10 +83,12 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export function reviewItem(r: Review): AgendaItem | undefined {
   if (!r.ms && !r.commits) return undefined;
   const people = r.worked;
+  // sentences rather than a dot-joined string; the assistant's time only when there was some
+  const work = r.ms ? `${span(r.ms)} with your assistant across ${plural(people, 'project')}, and ${plural(r.commits, 'commit')}` : plural(r.commits, 'commit');
   const extra = [r.untouched.length && `${plural(r.untouched.length, 'project')} untouched for ${UNTOUCHED_DAYS}+ days`, r.releasedWork.length && `${plural(r.releasedWork.length, 'Released project')} changed`].filter(Boolean);
   return {
     key: `review:${r.start}`, level: 'look', source: 'review', where: 'Logbook', title: 'Last week in review',
-    detail: [`${span(r.ms)} with Claude across ${plural(people, 'project')}, ${plural(r.commits, 'commit')}`, ...extra].join(' · '),
+    detail: `${[work, ...extra].join('. ')}.`,
     since: Date.parse(`${r.end}T23:59:59`), fingerprint: r.start, action: { kind: 'review', start: r.start },
   };
 }
