@@ -114,6 +114,14 @@ details[data-group="hidden"]:not([open]) > summary { border-bottom: none; }
 #drawer { position: sticky; top: 16px; margin-top: 16px; height: calc(100vh - 32px); background: var(--card); border: 1px solid var(--line); border-radius: var(--r); display: flex; flex-direction: column; overflow: hidden; }
 .dh { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; padding: 16px 12px 10px 16px; align-items: center; }
 .dh img { width: 40px; height: 40px; border-radius: 9px; }
+.dicon { all: unset; cursor: zoom-in; border-radius: 9px; }
+.dicon:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#iconview { border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--text); padding: 20px; max-width: calc(100vw - 32px); }
+#iconview::backdrop { background: rgba(20,20,30,.45); }
+#iconview .iv-big { display: block; width: min(512px, 70vw, 70vh); height: auto; aspect-ratio: 1; border-radius: 22%; }
+#iconview .iv-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+#iconview .iv-sizes { display: flex; align-items: center; gap: 10px; }
+#iconview .iv-sizes img { border-radius: 22%; display: block; }
 .dh h3 { font-size: 17px; }
 .dacts { display: flex; gap: 6px; padding: 0 16px 12px; flex-wrap: wrap; }
 .tabs { display: flex; gap: 18px; padding: 0 16px; border-bottom: 1px solid var(--line); }

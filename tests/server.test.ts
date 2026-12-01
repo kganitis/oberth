@@ -807,6 +807,17 @@ test('sidebar: every page gets the one shared sidebar, the same links, with its 
   assert.ok(!(await s.call('GET', '/about')).body.includes('oberth-token'), 'the About page still carries no token');
 });
 
+test('drawer: the project icon opens at full size in a dialog, wired in app.js', async () => {
+  const dir = new URL('../dashboard/', import.meta.url).pathname;
+  const s = setup({ dashboardDir: dir });
+  const html = (await s.call('GET', '/')).body;
+  assert.match(html, /<button class="dicon" id="d-icon-btn"[^>]*><img id="d-icon"/, 'the drawer icon is a button');
+  assert.match(html, /<dialog id="iconview"[\s\S]*?class="iv-big"[\s\S]*?<\/dialog>/, 'the dialog with the large icon is on the page');
+  const js = readFileSync(join(dir, 'app.js'), 'utf8');
+  assert.ok(js.includes("$('#d-icon-btn').addEventListener('click'") && js.includes('showModal()'), 'the button opens the dialog');
+  assert.ok(js.includes("if ($('#iconview').open) return;"), 'Esc closes the dialog, not the drawer behind it');
+});
+
 test('ui version: pages carry the version of their files, and it changes when a file changes on disk, so open pages can reload', async () => {
   const dir = makeTree({ 'index.html': '<html><head><title>x</title></head><body></body></html>', 'logbook.html': '<html><head></head><body></body></html>', 'app.js': '', 'style.css': '' });
   const s = setup({ dashboardDir: dir });

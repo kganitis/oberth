@@ -1155,11 +1155,23 @@ document.addEventListener('submit', async (e) => {
   tick(true);
 });
 
+// The drawer's icon opens it at full size, with the sizes Oberth shows it at beside its name.
+$('#d-icon-btn').addEventListener('click', () => {
+  const p = projects.find((x) => x.id === selected);
+  if (!p) return;
+  const d = $('#iconview'), src = iconSrc(p);
+  d.querySelectorAll('img').forEach((img) => { img.src = src; });
+  d.querySelector('.iv-name').textContent = p.name;
+  d.showModal();
+});
+$('#iconview').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
 $('#out-q').addEventListener('input', () => { const p = projects.find((x) => x.id === selected); if (p) drawLog(p); });
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return $('#veil').hidden ? openPalette() : closePalette(); }
   if (e.key === '/' && $('#veil').hidden && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) { e.preventDefault(); return openPalette(); }
   if (e.key !== 'Escape') return;
+  if ($('#iconview').open) return; // the dialog closes itself; the drawer stays
   if (!$('#stmenu').hidden) return closeStatusMenu();
   if (!$('#veil').hidden) return closePalette();
   if (!$('#popover').hidden) $('#popover').hidden = true;
