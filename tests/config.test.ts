@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyConfig, cleanProjectSettings, excluded, loadConfig, parseConfig, projectId, rootOf, stateDirOf, watchConfig, writeProjectSettings } from '../service/config.ts';
+import { applyConfig, cleanSettingsPatch, excluded, loadConfig, parseConfig, projectId, rootOf, stateDirOf, watchConfig, writeProjectSettings } from '../service/config.ts';
 import { makeTree } from './fixtures/tree.ts';
 
 const H = '/Users/someone';
@@ -125,22 +125,66 @@ test('applyConfig: a config.json that is not JSON changes nothing', () => {
   assert.deepEqual(running.projects, { a: { name: 'A' } });
 });
 
-test('cleanProjectSettings: trims, leaves out empty fields, refuses what config.json would refuse', () => {
-  assert.deepEqual(cleanProjectSettings({ name: '  ', liveUrl: '', openPort: false }), {});
-  assert.deepEqual(cleanProjectSettings({ name: ' N ', liveUrl: ' http://n.example/x ', openPort: true }), { name: 'N', liveUrl: 'http://n.example/x', openPort: true });
-  assert.throws(() => cleanProjectSettings({ liveUrl: 'ftp://n.example' }), /http/);
-  assert.throws(() => cleanProjectSettings({ name: 'x'.repeat(81) }), /80/);
-  assert.throws(() => cleanProjectSettings('nope'));
+test('applyConfig: valid JSON that is not an object, or a config.json that has gone, changes nothing', () => {
+  for (const content of ['null', '[]', '"x"']) {
+    const f = withFile(JSON.stringify({ projects: { a: { name: 'A' } }, exclude: ['x'] }));
+    const running = f.load();
+    writeFileSync(f.file, content);
+    const r = applyConfig(running, f.load());
+    assert.ok(r.error, content);
+    assert.deepEqual(running.projects, { a: { name: 'A' } }, content);
+    assert.deepEqual(running.exclude, ['x'], content);
+  }
+  const f = withFile(JSON.stringify({ exclude: ['x'] }));
+  const running = f.load();
+  rmSync(f.file);
+  assert.match(applyConfig(running, f.load()).error!, /gone/);
+  assert.deepEqual(running.exclude, ['x']);
+  assert.equal(withFile().load().absent, true, 'no file at start: the defaults, marked');
+  assert.deepEqual(withFile().load().problems, []);
 });
 
-test('writeProjectSettings: changes one project and keeps the rest of the file', () => {
-  const f = withFile(JSON.stringify({ roots: ['~/code'], projects: { a: { name: 'A', liveUrl: 'https://a.example', note: 'mine' }, b: { name: 'B' } } }));
+test('cleanSettingsPatch: only the fields named; empty or false clears; refuses what config.json would refuse', () => {
+  assert.deepEqual(cleanSettingsPatch({}), {});
+  assert.deepEqual(cleanSettingsPatch({ openPort: true }), { openPort: true }, 'the name and live URL are not judged or touched');
+  assert.deepEqual(cleanSettingsPatch({ name: '  ', liveUrl: '', openPort: false }), { name: null, liveUrl: null, openPort: null });
+  assert.deepEqual(cleanSettingsPatch({ name: ' N ', liveUrl: ' http://n.example/x ' }), { name: 'N', liveUrl: 'http://n.example/x' });
+  assert.deepEqual(cleanSettingsPatch({ name: null }), { name: null });
+  assert.throws(() => cleanSettingsPatch({ liveUrl: 'ftp://n.example' }), /http/);
+  assert.throws(() => cleanSettingsPatch({ name: 'x'.repeat(81) }), /80/);
+  assert.throws(() => cleanSettingsPatch({ name: 3 }), /text/);
+  assert.throws(() => cleanSettingsPatch({ openPort: 'yes' }), /true or false/);
+  assert.throws(() => cleanSettingsPatch('nope'));
+});
+
+test('writeProjectSettings: changes only the fields given and keeps the rest of the file', () => {
+  const long = 'L'.repeat(100);
+  const f = withFile(JSON.stringify({ roots: ['~/code'], projects: { a: { name: long, liveUrl: 'https://a.example', openPort: 'yes', note: 'mine' }, b: { name: 'B' } } }));
   writeProjectSettings(f.file, 'a', { openPort: true });
-  const raw = JSON.parse(readFileSync(f.file, 'utf8'));
-  assert.deepEqual(raw, { roots: ['~/code'], projects: { a: { note: 'mine', openPort: true }, b: { name: 'B' } } });
-  writeProjectSettings(f.file, 'b', {});
-  assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')).projects, { a: { note: 'mine', openPort: true } }, 'an empty entry goes');
+  assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')), { roots: ['~/code'], projects: { a: { name: long, liveUrl: 'https://a.example', openPort: true, note: 'mine' }, b: { name: 'B' } } },
+    'a hand-written name it was not asked about stays, however long');
+  writeProjectSettings(f.file, 'a', { name: null, liveUrl: null, openPort: null });
+  assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')).projects.a, { note: 'mine' });
+  writeProjectSettings(f.file, 'b', { name: null });
+  assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')).projects, { a: { note: 'mine' } }, 'an empty entry goes');
   assert.match(readFileSync(f.file, 'utf8'), /^{\n  "roots"/, 'indented for a person to read');
+});
+
+test('writeProjectSettings: writes through a link to config.json, keeps its permissions, leaves nothing behind on failure', () => {
+  const f = withFile();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'oberth-dotfiles-'));
+  const real = join(elsewhere, 'config.json');
+  writeFileSync(real, '{}');
+  chmodSync(real, 0o600);
+  symlinkSync(real, f.file);
+  writeProjectSettings(f.file, 'a', { name: 'A' });
+  assert.ok(lstatSync(f.file).isSymbolicLink(), 'still a link');
+  assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')), { projects: { a: { name: 'A' } } });
+  assert.equal(statSync(real).mode & 0o777, 0o600);
+  chmodSync(elsewhere, 0o500); // the folder refuses new files: the write fails
+  try { assert.throws(() => writeProjectSettings(f.file, 'a', { name: 'B' })); } finally { chmodSync(elsewhere, 0o700); }
+  assert.deepEqual(readdirSync(elsewhere), ['config.json']);
+  assert.deepEqual(readdirSync(f.dir), ['config.json']);
 });
 
 test('writeProjectSettings: creates config.json when missing, refuses one it cannot read', () => {
@@ -170,3 +214,21 @@ test('watchConfig: calls back after config.json is written, not for other files'
     assert.ok(calls >= 1);
   } finally { stop(); }
 });
+
+test('watchConfig: a watcher that fails is logged and started again, with one call back for what it missed', async () => {
+  const f = withFile('{}');
+  const logs: string[] = [];
+  let calls = 0;
+  const gone = join(f.dir, 'not-yet');
+  const stop = watchConfig(join(gone, 'config.json'), () => calls++, { retryMs: 200, log: (m) => logs.push(m) });
+  try {
+    assert.match(logs[0] ?? '', /watching it failed .*trying again/);
+    // the folder appears: the next try watches it and calls back once
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(gone);
+    const end = Date.now() + 3000;
+    while (!calls && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(calls, 1);
+  } finally { stop(); }
+});
+

@@ -7,7 +7,7 @@ Start and stop dev servers, see what is running and what is waiting for you, and
 
 If you keep a folder full of side projects, you know the routine: which one was I on, how does this one start again, which port did it take, what did I leave half done. Oberth answers those from one page on `127.0.0.1` and a menu bar item, and it gives your coding agents the same view through a command-line client and an MCP server.
 
-**Oberth is a starting point, not a product.** There is no installer and no settings screen. You clone it, and your own coding agent adapts it to your folders, stacks, editor, browser and AI assistant by following [CUSTOMIZE.md](CUSTOMIZE.md), a guide written for agents. Your copy is yours to change; nothing upstream needs to approve it.
+**Oberth is a starting point, not a product.** There is no installer, and no settings screen beyond a project's name, live site and port. You clone it, and your own coding agent adapts it to your folders, stacks, editor, browser and AI assistant by following [CUSTOMIZE.md](CUSTOMIZE.md), a guide written for agents. Your copy is yours to change; nothing upstream needs to approve it.
 
 ## What it does
 

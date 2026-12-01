@@ -1,7 +1,7 @@
 // Oberth's configuration: one JSON file in the state dir, read at start and again whenever it changes (watchConfig).
 // Everything a person must answer for Oberth to work on their Mac lives here; everything else is code, made easy to
 // change (see CUSTOMIZE.md). A missing file means the defaults below, so a fresh clone starts as is.
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, watch, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,8 +39,10 @@ export interface OberthConfig {
   /** where config.json was looked for, and the problems found in it (each one fell back to the default) */
   file: string;
   problems: string[];
-  /** set when config.json exists but isn't JSON: a reload then keeps what is running */
+  /** set when config.json exists but can't be used (not JSON, or not an object): a reload then keeps what is running */
   unreadable?: true;
+  /** set when there is no config.json: fine at start (the defaults), kept from at a reload */
+  absent?: true;
 }
 
 const home = homedir();
@@ -164,11 +166,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, h = home): Ober
   const file = join(stateDir, 'config.json');
   let raw: unknown;
   const pre: string[] = [];
-  if (existsSync(file)) {
+  const present = existsSync(file);
+  if (present) {
     try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e: any) { pre.push(`config.json can't be read (${e.message}); using the defaults`); }
   }
   const c = parseConfig(raw, stateDir, logDir, h);
-  return { ...c, file, problems: [...pre, ...c.problems], ...(pre.length ? { unreadable: true as const } : {}) };
+  // valid JSON that isn't an object ([], null, "x") is as unusable as a typo
+  const unusable = pre.length > 0 || (raw !== undefined && !isObj(raw));
+  return { ...c, file, problems: [...pre, ...c.problems], ...(unusable ? { unreadable: true as const } : {}), ...(present ? {} : { absent: true as const }) };
 }
 
 export const config: OberthConfig = loadConfig();
@@ -181,10 +186,12 @@ export const RESTART_FIELDS = ['roots', 'port', 'proxyPort', 'assistant', 'modul
 /**
  * Takes up a freshly read config into the running one: the per-project settings, exclude, browser and editor change in
  * place (the same objects the service already holds), the rest stays as it started. Returns the fields that differ
- * and wait for a restart. A config.json that isn't JSON (half saved, a typo) changes nothing.
+ * and wait for a restart. A config.json that can't be used (half saved, a typo, not an object) or that has gone
+ * changes nothing: the running settings stay, and `error` says why.
  */
 export function applyConfig(into: OberthConfig, next: OberthConfig): { restart: string[]; error?: string } {
   if (next.unreadable) return { restart: [], error: next.problems[0] };
+  if (next.absent) return { restart: [], error: 'config.json is gone' };
   for (const k of Object.keys(into.projects)) delete into.projects[k];
   Object.assign(into.projects, next.projects);
   into.exclude.splice(0, into.exclude.length, ...next.exclude);
@@ -194,49 +201,85 @@ export function applyConfig(into: OberthConfig, next: OberthConfig): { restart: 
   return { restart: RESTART_FIELDS.filter((k) => JSON.stringify(into[k]) !== JSON.stringify(next[k])) };
 }
 
-/** Calls back shortly after config.json is written. The folder is watched, since a save often replaces the file. */
-export function watchConfig(file: string, onChange: () => void): () => void {
+/**
+ * Calls back shortly after config.json is written. Its folder is watched, since a save often replaces the file, and
+ * when config.json is a link, the folder of the file it points to as well. A watcher that fails is said in the log
+ * and started again after `retryMs`, with one call back then for anything missed meanwhile.
+ */
+export function watchConfig(file: string, onChange: () => void, o: { retryMs?: number; log?: (msg: string) => void } = {}): () => void {
+  const retryMs = o.retryMs ?? 5000;
+  const log = o.log ?? ((m: string) => console.error(m));
   let timer: NodeJS.Timeout | undefined;
-  try {
-    const w = watch(dirname(file), (_event, name) => {
-      if (name !== basename(file)) return;
-      clearTimeout(timer);
-      timer = setTimeout(onChange, 250);
-    });
-    w.on('error', () => w.close());
-    return () => { clearTimeout(timer); w.close(); };
-  } catch { return () => {}; }
+  let retry: NodeJS.Timeout | undefined;
+  let stopped = false;
+  let watchers: FSWatcher[] = [];
+  const fire = () => { clearTimeout(timer); timer = setTimeout(onChange, 250); };
+  const close = () => { for (const w of watchers) w.close(); watchers = []; };
+  const again = (why: string) => {
+    if (stopped || retry) return;
+    log(`config.json: watching it failed (${why}); trying again in ${Math.round(retryMs / 1000)} s`);
+    close();
+    retry = setTimeout(() => { retry = undefined; if (start()) fire(); }, retryMs);
+  };
+  function start(): boolean {
+    const targets = new Map<string, string>([[dirname(file), basename(file)]]);
+    const real = realOr(file);
+    if (real !== file) targets.set(dirname(real), basename(real));
+    try {
+      for (const [dir, name] of targets) {
+        const w = watch(dir, (_event, changed) => { if (changed === name) fire(); });
+        w.on('error', (e) => again(e.message));
+        watchers.push(w);
+      }
+      return true;
+    } catch (e: any) { again(e.message); return false; }
+  }
+  start();
+  return () => { stopped = true; clearTimeout(timer); clearTimeout(retry); close(); };
 }
 
-/** A project's own settings, as the dashboard's drawer edits them. */
+/** A project's own settings in config.json, as the dashboard's drawer, `oberth settings` and set_settings see them. */
 export interface ProjectSettings { name?: string; liveUrl?: string; openPort?: true }
+/** A change to them: a field left out keeps its value, null takes it away (back to what Oberth finds). */
+export type SettingsPatch = { [K in keyof ProjectSettings]?: ProjectSettings[K] | null };
 
-/** The drawer's form, checked: empty fields are left out; anything wrong throws a message for the person. */
-export function cleanProjectSettings(body: unknown): ProjectSettings {
+/**
+ * A request's change, checked: only the fields it names, so a value written by hand that it leaves alone is never
+ * judged. An empty name or live URL, or openPort false, clears that field. Anything wrong throws a message for the person.
+ */
+export function cleanSettingsPatch(body: unknown): SettingsPatch {
   if (!isObj(body)) throw new Error('expected an object');
-  const s: ProjectSettings = {};
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  if (name) {
-    if (name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) throw new Error('the name must be one line of at most 80 characters');
-    s.name = name;
+  const s: SettingsPatch = {};
+  if (body.name !== undefined && body.name !== null) {
+    if (typeof body.name !== 'string') throw new Error('the name must be text');
+    const name = body.name.trim();
+    if (name && (name.length > 80 || /[\u0000-\u001f\u007f]/.test(name))) throw new Error('the name must be one line of at most 80 characters');
+    s.name = name || null;
+  } else if (body.name === null) s.name = null;
+  if (body.liveUrl !== undefined && body.liveUrl !== null) {
+    if (typeof body.liveUrl !== 'string') throw new Error('the live site must be text');
+    const url = body.liveUrl.trim();
+    if (url && (url.length > 500 || !LIVE_URL.test(url))) throw new Error('the live site must be an http:// or https:// address');
+    s.liveUrl = url || null;
+  } else if (body.liveUrl === null) s.liveUrl = null;
+  if (body.openPort !== undefined) {
+    if (body.openPort !== true && body.openPort !== false && body.openPort !== null) throw new Error('openPort must be true or false');
+    s.openPort = body.openPort === true ? true : null;
   }
-  const url = typeof body.liveUrl === 'string' ? body.liveUrl.trim() : '';
-  if (url) {
-    if (url.length > 500 || !LIVE_URL.test(url)) throw new Error('the live site must be an http:// or https:// address');
-    s.liveUrl = url;
-  }
-  if (body.openPort === true) s.openPort = true;
   return s;
 }
 
 /**
- * Writes one project's settings into config.json, keeping everything else in the file as it was: the three fields
- * are replaced, other keys of the project's entry stay, and an entry left empty goes. Refuses a file it can't read,
- * rather than overwrite what the person wrote. Written whole and renamed into place, so a reader never sees half.
+ * Applies a change to one project's settings in config.json, keeping everything else in the file as it was: fields
+ * the change leaves out stay as written, other keys of the entry stay, and an entry left empty goes. Refuses a file
+ * it can't read, rather than overwrite what the person wrote. When config.json is a link, the file it points to is
+ * written, so the link stays; the file keeps its permissions. Written whole and renamed into place, so a reader never
+ * sees half, and a failed write leaves no temporary file behind.
  */
-export function writeProjectSettings(file: string, id: string, s: ProjectSettings): void {
+export function writeProjectSettings(file: string, id: string, patch: SettingsPatch): void {
   let raw: Record<string, unknown> = {};
-  if (existsSync(file)) {
+  const present = existsSync(file);
+  if (present) {
     let parsed: unknown;
     try { parsed = JSON.parse(readFileSync(file, 'utf8')); } catch { throw new Error("config.json isn't valid JSON; fix it by hand first"); }
     if (!isObj(parsed)) throw new Error("config.json isn't a JSON object; fix it by hand first");
@@ -244,14 +287,21 @@ export function writeProjectSettings(file: string, id: string, s: ProjectSetting
   }
   if (raw.projects !== undefined && !isObj(raw.projects)) throw new Error('config.json "projects" isn\'t an object; fix it by hand first');
   const projects = (raw.projects ?? {}) as Record<string, unknown>;
-  const prev = isObj(projects[id]) ? projects[id] as Record<string, unknown> : {};
-  const { name: _n, liveUrl: _l, openPort: _o, ...rest } = prev;
-  const entry = { ...rest, ...s };
+  const entry: Record<string, unknown> = isObj(projects[id]) ? { ...projects[id] as Record<string, unknown> } : {};
+  for (const [k, v] of Object.entries(patch)) { if (v === null) delete entry[k]; else if (v !== undefined) entry[k] = v; }
   if (Object.keys(entry).length) projects[id] = entry; else delete projects[id];
   raw.projects = projects;
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(raw, null, 2) + '\n');
-  renameSync(tmp, file);
+  const target = present ? realpathSync(file) : file;
+  const mode = present ? statSync(target).mode & 0o7777 : 0o644;
+  const tmp = `${target}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(raw, null, 2) + '\n', { mode });
+    chmodSync(tmp, mode); // the umask may have narrowed it
+    renameSync(tmp, target);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 // ---------- roots and project ids ----------

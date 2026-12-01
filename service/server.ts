@@ -35,7 +35,7 @@ import type { Runner } from './runner.ts';
 import { scriptNames, type ScriptRunner } from './scripts.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 import { pmOf, type Defaults, type Listener, type Mode, type Project } from './types.ts';
-import { cleanProjectSettings, excluded, projectId, rootLabel, type ProjectSettings, type Root } from './config.ts';
+import { cleanSettingsPatch, excluded, projectId, rootLabel, type Root, type SettingsPatch } from './config.ts';
 
 export interface AppDeps {
   projects: () => Project[];
@@ -48,8 +48,8 @@ export interface AppDeps {
   iconsDir: string | string[];
   dashboardDir: string;
   defaults: Defaults;
-  /** writes a project's own settings (name, live URL, openPort) into config.json and takes them up; absent means the drawer can't */
-  saveProjectConfig?: (id: string, s: ProjectSettings) => void;
+  /** changes a project's own settings (name, live URL, openPort) in config.json and takes them up; absent means they can't be changed */
+  saveProjectConfig?: (id: string, patch: SettingsPatch) => void;
   listeners: () => Promise<Listener[]>;
   pathEnv: string;
   freePort: () => Promise<number>;
@@ -789,10 +789,11 @@ export function createApp(deps: AppDeps) {
         }
         case 'settings': {
           if (!deps.saveProjectConfig) throw new HttpError(404, "settings can't be saved here");
-          let st;
-          try { st = cleanProjectSettings(body); } catch (e: any) { throw new HttpError(400, e.message); }
-          try { deps.saveProjectConfig(p.id, st); } catch (e: any) { throw new HttpError(409, e.message); }
-          return json(res, { ok: true, settings: st });
+          // only the fields the request names change, so two editors don't undo each other's other fields
+          let patch;
+          try { patch = cleanSettingsPatch(body); } catch (e: any) { throw new HttpError(400, e.message); }
+          try { deps.saveProjectConfig(p.id, patch); } catch (e: any) { throw new HttpError(409, e.message); }
+          return json(res, { ok: true, settings: deps.defaults[p.id] ?? {} });
         }
         case 'hide': setFlag('hidden', p.id, true); return json(res, { ok: true });
         case 'unhide': setFlag('hidden', p.id, false); return json(res, { ok: true });

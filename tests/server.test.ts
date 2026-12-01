@@ -14,7 +14,7 @@ import { loadSettings } from '../service/settings.ts';
 import { Agenda, type AgendaSources } from '../service/agenda.ts';
 import type { ClaudeSession } from '../service/claudesessions.ts';
 import type { Defaults, Listener, Project } from '../service/types.ts';
-import type { ProjectSettings } from '../service/config.ts';
+import type { ProjectSettings, SettingsPatch } from '../service/config.ts';
 
 /**
  * Fake leftovers: SIGTERM to one of these pids makes it exit (drop out of the fake listener list) at once,
@@ -36,7 +36,7 @@ const TOKEN = 'a'.repeat(64);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 5000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error('timeout'); await sleep(50); } };
 
-function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean>; saveProjectConfig?: (id: string, s: ProjectSettings) => void; ui?: AppDeps['ui'] } = {}) {
+function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean>; saveProjectConfig?: (id: string, patch: SettingsPatch) => void; ui?: AppDeps['ui'] } = {}) {
   const dir = makeTree({ 'a.txt': '' });
   const projects: Project[] = opts.projects ?? [
     { id: 'app', relPath: 'app', dir, name: 'App', kind: 'app', starter: { type: 'override', argv: [process.execPath, FAKE] }, scripts: { test: 'x', typecheck: 'x', slow: 'x', dev: 'x', predev: 'x' }, needsInstall: false },
@@ -180,20 +180,27 @@ test('pin marks the project pinned and persists, apart from hidden', async () =>
   assert.deepEqual(loadSettings(s.stateDir).pinned, []);
 });
 
-test('settings: the drawer saves a known project\'s name, live URL and openPort, checked, and Info shows them', async () => {
-  const defaults: Defaults = {};
-  const saved: [string, ProjectSettings][] = [];
-  const s = setup({ defaults, saveProjectConfig: (id, st) => { saved.push([id, st]); defaults[id] = st; } });
+test('settings: only the fields a request names change, checked, and Info shows the result', async () => {
+  const defaults: Defaults = { app: { openPort: true } };
+  const saved: [string, SettingsPatch][] = [];
+  const s = setup({ defaults, saveProjectConfig: (id, patch) => {
+    saved.push([id, patch]);
+    const e: Record<string, unknown> = { ...defaults[id] };
+    for (const [k, v] of Object.entries(patch)) { if (v === null) delete e[k]; else e[k] = v; }
+    defaults[id] = e as ProjectSettings;
+  } });
   assert.equal((await s.call('POST', '/api/projects/app/settings', {}, { name: 'X' })).status, 403); // token needed
   assert.equal((await s.post('/api/projects/nope/settings', { name: 'X' })).status, 404);
   assert.equal((await s.post('/api/projects/app/settings', { liveUrl: 'javascript:alert(1)' })).status, 400);
   assert.equal((await s.post('/api/projects/app/settings', { name: 'two\nlines' })).status, 400);
   assert.deepEqual(saved, []);
-  const r = await s.post('/api/projects/app/settings', { name: ' Shiny ', liveUrl: 'https://shiny.example', openPort: true, extra: 'ignored' });
+  const r = await s.post('/api/projects/app/settings', { name: ' Shiny ', liveUrl: 'https://shiny.example', extra: 'ignored' });
   assert.equal(r.status, 200);
-  assert.deepEqual(saved, [['app', { name: 'Shiny', liveUrl: 'https://shiny.example', openPort: true }]]);
+  assert.deepEqual(saved, [['app', { name: 'Shiny', liveUrl: 'https://shiny.example' }]], 'openPort, not named, is left alone');
+  assert.deepEqual(JSON.parse(r.body).settings, { openPort: true, name: 'Shiny', liveUrl: 'https://shiny.example' });
+  await s.post('/api/projects/app/settings', { liveUrl: '' });
   const info = JSON.parse((await s.call('GET', '/api/projects/app/info', { 'X-Oberth-Token': TOKEN })).body);
-  assert.deepEqual(info.settings, { name: 'Shiny', liveUrl: 'https://shiny.example', openPort: true, editable: true });
+  assert.deepEqual(info.settings, { openPort: true, name: 'Shiny', editable: true });
 });
 
 test('settings: without saving wired, the drawer can\'t edit them', async () => {

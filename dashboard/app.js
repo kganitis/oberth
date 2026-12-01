@@ -784,6 +784,8 @@ function editAbout(p) {
 
 let infoEditing = false;
 let lastInfo;
+/** the settings form's values when it opened: only what the person changed is sent, so a change made meanwhile elsewhere stays */
+let psetStart;
 async function drawInfo(p) {
   if (infoEditing) return; // never redraw over the settings form
   const r = await fetch(`/api/projects/${enc(p.id)}/info`, { headers: auth });
@@ -818,8 +820,10 @@ function settingsCard(p, i) {
   return `<div class="sec pset"><h4>Settings${s.editable ? '<button class="btn" data-pset="edit">Edit</button>' : ''}</h4><dl class="kv" style="padding:0">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }
 function editSettings(p) {
+  if (!p) return;
   const s = lastInfo?.id === p.id ? lastInfo.settings ?? {} : {};
   infoEditing = true;
+  psetStart = { name: s.name ?? '', liveUrl: s.liveUrl ?? '', openPort: !!s.openPort };
   $('#p-info').innerHTML = `<form class="sec about-form" id="pset-form" autocomplete="off">
       <label>Name <span class="note">left empty, the one Oberth found</span><input name="name" maxlength="80" value="${esc(s.name ?? '')}" placeholder="${esc(p.name)}"></label>
       <label>Live site <span class="note">where it is deployed; left empty, Oberth looks for a CNAME or GitHub Pages</span><input name="liveUrl" maxlength="500" type="url" placeholder="https://…" value="${esc(s.liveUrl ?? '')}"></label>
@@ -1175,8 +1179,10 @@ $('#activity').addEventListener('click', (e) => {
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'pset-form') return;
   e.preventDefault();
-  const form = new FormData(e.target);
-  const body = { name: form.get('name') ?? '', liveUrl: form.get('liveUrl') ?? '', openPort: form.get('openPort') === 'on' };
+  const f = e.target;
+  const now = { name: f.elements.name.value.trim(), liveUrl: f.elements.liveUrl.value.trim(), ...(f.elements.openPort ? { openPort: f.elements.openPort.checked } : {}) };
+  const body = Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== psetStart?.[k]));
+  if (!Object.keys(body).length) { infoEditing = false; return tick(true); }
   const r = await fetch(`/api/projects/${enc(selected)}/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body) });
   if (!r.ok) { banner((await r.json().catch(() => ({}))).error ?? `HTTP ${r.status}`); return; }
   infoEditing = false;

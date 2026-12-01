@@ -10,7 +10,9 @@ import { config, excluded, projectId, REPO_DIR, rootLabel, rootOf, type Root } f
 /** A failure to report as it is; code 2 means the project couldn't be found or the service is down, as in the CLI. */
 export class OberthError extends Error {
   code: number;
-  constructor(message: string, code = 2) { super(message); this.code = code; }
+  /** the service's HTTP status, when it answered with an error */
+  status?: number;
+  constructor(message: string, code = 2, status?: number) { super(message); this.code = code; this.status = status; }
 }
 
 export interface Api {
@@ -33,8 +35,7 @@ export function httpApi(base = BASE, token = readToken()): Api {
       throw new OberthError(`Oberth service isn't running on ${base}. Start it with: launchctl kickstart -k gui/$UID/${LABEL}`);
     }
     const text = await r.text();
-    // a value the service refused is the caller's to fix (1); a missing project or route stays 2
-    if (!r.ok) throw new OberthError(`${path}: ${(() => { try { return JSON.parse(text).error; } catch { return text || `HTTP ${r.status}`; } })()}`, r.status === 400 || r.status === 409 ? 1 : 2);
+    if (!r.ok) throw new OberthError(`${path}: ${(() => { try { return JSON.parse(text).error; } catch { return text || `HTTP ${r.status}`; } })()}`, 2, r.status);
     return text;
   }
   const parse = (t: string) => (t ? JSON.parse(t) : undefined);
@@ -211,17 +212,19 @@ export interface SettingsChange { name?: string; liveUrl?: string; openPort?: bo
 
 /**
  * A project's name, live URL and openPort in config.json, as the dashboard's drawer sets them: only the fields given
- * change; an empty name or live URL goes back to what Oberth finds, openPort false back to the stable address.
+ * are sent and change; an empty name or live URL goes back to what Oberth finds, openPort false back to the stable
+ * address. A value the service refuses exits 1, like a check that found problems.
  */
 export async function setSettings(ctx: Ctx, arg: string | undefined, change: SettingsChange): Promise<string> {
   const p = await resolveProject(ctx, arg);
-  const { editable, ...cur } = (await ctx.api.get(`/api/projects/${enc(p.id)}/info`)).settings ?? {};
-  if (editable === false) throw new OberthError("This Oberth can't save project settings.", 1);
-  const next = { ...cur };
-  if (change.name !== undefined) next.name = change.name;
-  if (change.liveUrl !== undefined) next.liveUrl = change.liveUrl;
-  if (change.openPort !== undefined) next.openPort = change.openPort;
-  await ctx.api.post(`/api/projects/${enc(p.id)}/settings`, next);
+  const patch = Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined));
+  try {
+    await ctx.api.post(`/api/projects/${enc(p.id)}/settings`, patch);
+  } catch (e) {
+    if (e instanceof OberthError && e.status === 404 && /can't be saved/.test(e.message)) throw new OberthError("This Oberth can't save project settings.", 1);
+    if (e instanceof OberthError && (e.status === 400 || e.status === 409)) throw new OberthError(e.message, 1, e.status);
+    throw e;
+  }
   return `Saved the settings of ${p.id} in config.json.\n\n${await settings(ctx, p.id)}`;
 }
 

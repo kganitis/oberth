@@ -41,14 +41,17 @@ const assistant = assistantOf(config.assistant);
 const fx = { browser: config.browser, editor: editorOf(config.editor), assistant };
 const ui = { editor: { id: fx.editor.id, label: fx.editor.label }, browser: config.browser, modules: { ...on }, problems: [] as string[] };
 let restart: string[] = [];
+/** why the latest config.json couldn't be taken up, while that lasts */
 let unreadable: string | undefined;
+/** whether a config.json was ever taken up (or none was there, which means the defaults on purpose) */
+let hadGood = !config.unreadable;
 /** The editor, browser and problems from config as it is now. */
 function settle() {
   const editor = editorOf(config.editor);
   fx.browser = config.browser; fx.editor = editor;
   ui.editor = { id: editor.id, label: editor.label }; ui.browser = config.browser;
   ui.problems = [
-    ...(unreadable ? [`${unreadable.replace(/; using the defaults$/, '')}; still running with the last good settings`] : config.problems),
+    ...(unreadable ? [`${unreadable.replace(/; using the defaults$/, '')}; ${hadGood ? 'still running with the last good settings' : 'using the defaults'}`] : config.problems),
     ...(EDITORS.some((e) => e.id === config.editor) ? [] : [`editor: "${config.editor}" isn't one of ${EDITORS.map((e) => e.id).join(', ')}; using ${editor.label}`]),
     ...(restart.length ? [`${restart.join(', ')} changed; that takes effect when Oberth restarts`] : []),
   ];
@@ -59,7 +62,7 @@ for (const p of ui.problems) console.error(`config: ${p}`);
 function reload() {
   const r = applyConfig(config, loadConfig());
   unreadable = r.error;
-  if (!r.error) restart = r.restart;
+  if (!r.error) { restart = r.restart; hadGood = true; }
   settle();
   console.log(`config.json reloaded${ui.problems.length ? `: ${ui.problems.join('; ')}` : ''}`);
 }
@@ -124,7 +127,7 @@ app = createApp({
   iconsDir: join(config.stateDir, 'icons'),
   dashboardDir: join(root, 'dashboard'),
   defaults,
-  saveProjectConfig: (id, st) => { writeProjectSettings(config.file, id, st); reload(); },
+  saveProjectConfig: (id, patch) => { writeProjectSettings(config.file, id, patch); reload(); },
   listeners: listListeners,
   pathEnv,
   node: nodeVersionOf(pathEnv),
@@ -148,7 +151,7 @@ app = createApp({
   ...(on.agenda ? { agenda: new Agenda({ stateDir: config.stateDir, roots: config.roots.map((r) => realOr(r.path)), sources }) } : {}),
 });
 
-watchConfig(config.file, reload);
+watchConfig(config.file, reload, { log: (m) => console.error(m) });
 
 app.server.listen(config.port, '127.0.0.1', () => console.log(`oberth on http://127.0.0.1:${config.port}/`));
 

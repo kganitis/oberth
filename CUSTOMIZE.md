@@ -2,7 +2,7 @@
 
 This guide is written for a coding agent working with a person who wants Oberth on their Mac. If you are the person, hand it to your agent: "Read CUSTOMIZE.md in this repository and set Oberth up for me, step by step."
 
-**Agent, read this first.** Oberth is not a product with settings screens. It is a starting point that you adapt in code with your person's answers. Follow the steps in order. Until the install step, everything you write stays in this repository (tests also use the system's temporary folder): the setup is built and tried in a trial state folder, `.trial/` (ignored by git), on ports of its own, so nothing touches an Oberth that may already run. Ask before writing anywhere else, and before running `scripts/install.sh`. Never guess what your person wants where a step says to ask; when they have no opinion, take the default and say which. `AGENTS.md` maps the code; `docs/architecture.md` explains it. Everything below names the exact files to touch.
+**Agent, read this first.** Oberth is not a product with settings screens (the dashboard edits only a project's name, live site and port, which `config.json` holds). It is a starting point that you adapt in code with your person's answers. Follow the steps in order. Until the install step, everything you write stays in this repository (tests also use the system's temporary folder): the setup is built and tried in a trial state folder, `.trial/` (ignored by git), on ports of its own, so nothing touches an Oberth that may already run. Ask before writing anywhere else, and before running `scripts/install.sh`. Never guess what your person wants where a step says to ask; when they have no opinion, take the default and say which. `AGENTS.md` maps the code; `docs/architecture.md` explains it. Everything below names the exact files to touch.
 
 ## 1. Decide whether it fits
 
@@ -52,7 +52,7 @@ Then, with what you learned, go through the person's project folders with them o
 
 ## 4. Write config.json
 
-Write the config into the trial state folder first, `.trial/config.json` in this repository, with the trial ports 7795 and 7805 (any free pair works). It moves to its real place at install. `docs/configuration.md` describes every field; `config.example.json` is a filled-in example. In paths, `~` means the person's home folder; absolute paths work too. A minimal one:
+Write the config into the trial state folder first, `.trial/config.json` in this repository, with the trial ports 7795 and 7805 (any free pair works). It moves to its real place at install. `docs/configuration.md` describes every field; `config.example.json` is a filled-in example. A project's `name`, `liveUrl` and `openPort` don't need to be written here by hand: once Oberth runs, `node scripts/oberth.ts settings <id> --name … --live-url … --open-port` (or the drawer's Info tab) sets them in this file. In paths, `~` means the person's home folder; absolute paths work too. A minimal one:
 
 ```json
 {

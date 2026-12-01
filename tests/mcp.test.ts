@@ -166,18 +166,21 @@ test('a tool answers as text; failures come back as the tool result with isError
   }
 });
 
-test('settings: only the fields given change, empty goes back to what Oberth finds, and it shows the result', async () => {
+test('settings: only the fields given are sent, empty clears, refusals exit 1, and it shows the result', async () => {
   const { ctx } = devTree();
   const posts: [string, unknown][] = [];
   const info = { liveUrl: 'https://found.example', settings: { name: 'Shiny', openPort: true, editable: true } as Record<string, unknown> };
   const api = fakeApi({ '/api/projects': [proj('app', { name: 'Shiny' })], '/api/projects/app/info': () => info }, posts);
   assert.match(await settings(ctx(api), 'app'), /name\s+Shiny\n.*not set: https:\/\/found\.example, found by Oberth.*\n.*yes: opens on its own port/);
   await setSettings(ctx(api), 'app', { liveUrl: 'https://shiny.example' });
-  assert.deepEqual(posts.at(-1), ['/api/projects/app/settings', { name: 'Shiny', openPort: true, liveUrl: 'https://shiny.example' }], 'name and openPort kept, editable not sent');
+  assert.deepEqual(posts.at(-1), ['/api/projects/app/settings', { liveUrl: 'https://shiny.example' }], 'nothing else sent, so nothing else is undone');
   await setSettings(ctx(api), 'app', { name: '', openPort: false });
   assert.deepEqual(posts.at(-1), ['/api/projects/app/settings', { name: '', openPort: false }]);
-  info.settings = { editable: false };
-  await assert.rejects(setSettings(ctx(api), 'app', { name: 'X' }), /can't save project settings/);
+
+  const refusing = (status: number, error: string): Api => ({ ...api, post: async (path) => { throw new OberthError(`${path}: ${error}`, 2, status); } });
+  await assert.rejects(setSettings(ctx(refusing(400, 'the live site must be an http:// or https:// address')), 'app', { liveUrl: 'ftp://x' }), (e: any) => e.code === 1 && /live site/.test(e.message));
+  await assert.rejects(setSettings(ctx(refusing(404, "settings can't be saved here")), 'app', { name: 'X' }), (e: any) => e.code === 1 && /can't save project settings/.test(e.message));
+  await assert.rejects(setSettings(ctx(refusing(404, 'unknown project')), 'app', { name: 'X' }), (e: any) => e.code === 2, 'not found stays 2');
 });
 
 test('show (and the project tool) says which name, live site and port setting come from config.json', async () => {
@@ -207,6 +210,7 @@ test('set_settings: with no fields it shows them, with some it saves', async () 
   const posts: [string, unknown][] = [];
   const api = fakeApi({ '/api/projects': [proj('app')], '/api/projects/app/info': { settings: { editable: true } } }, posts);
   const handle = createMcp(ctx(api), '1', () => {});
+  // (the post goes to a route the fake doesn't know, which answers { ok: true })
   const shown: any = await handle(rpc(1, 'tools/call', { name: 'set_settings', arguments: { project: 'app' } }));
   assert.match(shown.result.content[0].text, /^name\s+\(not set: app/);
   assert.equal(posts.length, 0);

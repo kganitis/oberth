@@ -12,7 +12,7 @@ Guidance for coding agents working in this repository. People start with `README
 - `npm run demo` runs a separate Oberth on port 7790 over made-up projects, with its own state folder. Use it to try changes and take screenshots without touching anyone's real projects.
 - `bash scripts/install.sh` installs or reinstalls the launchd agent (`local.oberth`), the menu bar app (`~/Applications/Oberth.app`, bundle id `local.oberth.menu`) and the MCP registration for Claude Code. `bash scripts/uninstall.sh` removes them and keeps the state.
 - After changes: under `service/`, restart with `launchctl kickstart -k gui/$UID/local.oberth`; in `dashboard/`, reload the page (files are served from disk); in `menubar/`, run `install.sh` (or `bash menubar/build.sh` to build only).
-- `node scripts/oberth.ts <command>` is the CLI (`list`, `show`, `check`, `about`, `ask`, `asks`, `done`, `idea`, `ideas`, `agenda`, `search`, `recap`, `launch`, `stop`, `output`); `scripts/mcp.ts` is the same as MCP tools.
+- `node scripts/oberth.ts <command>` is the CLI (`list`, `show`, `check`, `about`, `settings`, `ask`, `asks`, `done`, `idea`, `ideas`, `agenda`, `search`, `recap`, `launch`, `stop`, `output`); `scripts/mcp.ts` is the same as MCP tools.
 - `bash scripts/scrub-check.sh [folder]` looks for personal details (a private word list in the state folder, the home path, git's name and email, email addresses) before anything is published.
 - Logs: `~/Library/Logs/oberth/service.log` and `<project id>.log`. State: `~/Library/Application Support/oberth/`.
 
