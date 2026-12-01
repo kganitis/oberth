@@ -26,6 +26,7 @@ const run = (args: string[], what: string) => execFile('/usr/bin/open', args, (e
 /** Pages open in the configured browser: an app name for `open -a`, or "default" for the system's choice. */
 export const browserArgs = (browser: string, url: string): string[] => (browser === 'default' ? [url] : ['-a', browser, url]);
 
+/** `o` is read on each call, so main.ts can change the browser and editor in place when config.json changes. */
 export function makeEffects(o: { browser: string; editor: Editor; assistant: Assistant }): Effects {
   const a = o.assistant;
   return {

@@ -453,7 +453,7 @@ async function refresh() {
 // ---------- drawer ----------
 
 function select(id, wantTab) {
-  if (id !== selected) { resetLog(); filter = 'all'; openLogs.clear(); aboutEditing = false; aboutHtml = ''; }
+  if (id !== selected) { resetLog(); filter = 'all'; openLogs.clear(); aboutEditing = false; aboutHtml = ''; infoEditing = false; }
   selected = id;
   if (wantTab) tab = wantTab;
   store.set('selected', id); store.set('tab', tab);
@@ -782,10 +782,14 @@ function editAbout(p) {
   $('#about-form [name=description]').focus();
 }
 
+let infoEditing = false;
+let lastInfo;
 async function drawInfo(p) {
+  if (infoEditing) return; // never redraw over the settings form
   const r = await fetch(`/api/projects/${enc(p.id)}/info`, { headers: auth });
-  if (!r.ok || selected !== p.id || tab !== 'info') return;
+  if (!r.ok || selected !== p.id || tab !== 'info' || infoEditing) return;
   const i = await r.json();
+  lastInfo = i;
   const mb = (b) => `${Math.round(b / 1048576)} MB`;
   const rows = [
     ['Folder', `<code>${esc(i.folder)}</code>`],
@@ -799,7 +803,31 @@ async function drawInfo(p) {
     AI?.can.states && [AI.label, p.assistant ? `${esc(p.assistant.title)}: ${p.assistant.working ? '<b>working now</b>' : `idle, last active ${ago(p.assistant.at)}`}${p.assistant.others ? `, and ${plural(p.assistant.others, 'more session')}` : ''}` : `No ${esc(AI.label)} session`],
     ['Log', `<code>${esc(i.logPath)}</code>`],
   ].filter(Boolean);
-  $('#p-info').innerHTML = `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  $('#p-info').innerHTML = `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${settingsCard(p, i)}`;
+}
+// What config.json says for this project, kept by Oberth and changed here or in the file; the rest of the file is the
+// person's to edit (docs/configuration.md)
+const servesPage = (p) => p.kind !== 'window' && p.kind !== 'library';
+function settingsCard(p, i) {
+  const s = i.settings ?? {};
+  const rows = [
+    ['Name', s.name ? esc(s.name) : '<span class="note">The one Oberth found</span>'],
+    ['Live site', s.liveUrl ? `<a href="${esc(s.liveUrl)}" target="_blank" rel="noopener">${esc(s.liveUrl)}</a>` : i.liveUrl ? '<span class="note">Found by Oberth</span>' : '<span class="note">None</span>'],
+    servesPage(p) && ['Opens at', s.openPort ? 'Its own port' : '<span class="note">Its stable address</span>'],
+  ].filter(Boolean);
+  return `<div class="sec pset"><h4>Settings${s.editable ? '<button class="btn" data-pset="edit">Edit</button>' : ''}</h4><dl class="kv" style="padding:0">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
+}
+function editSettings(p) {
+  const s = lastInfo?.id === p.id ? lastInfo.settings ?? {} : {};
+  infoEditing = true;
+  $('#p-info').innerHTML = `<form class="sec about-form" id="pset-form" autocomplete="off">
+      <label>Name <span class="note">left empty, the one Oberth found</span><input name="name" maxlength="80" value="${esc(s.name ?? '')}" placeholder="${esc(p.name)}"></label>
+      <label>Live site <span class="note">where it is deployed; left empty, Oberth looks for a CNAME or GitHub Pages</span><input name="liveUrl" maxlength="500" type="url" placeholder="https://…" value="${esc(s.liveUrl ?? '')}"></label>
+      ${servesPage(p) ? `<label class="check"><input type="checkbox" name="openPort"${s.openPort ? ' checked' : ''}> Open on its own port <span class="note">for a login pinned to one address, such as an OAuth redirect</span></label>` : ''}
+      <div class="note">Saved in config.json, which you can also edit by hand.</div>
+      <div class="about-actions"><button class="btn go" type="submit">Save</button><button class="btn" type="button" data-pset="cancel">Cancel</button></div>
+    </form>`;
+  $('#pset-form [name=name]').focus();
 }
 
 // How often each tab refetches while it is open (git runs real git commands).
@@ -896,7 +924,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-act],[data-foreign],[data-close],[data-tab],[data-filter],[data-sact],[data-about],[data-sfilter],#stop-all,#d-close,#out-copy,#out-clear');
+  const el = e.target.closest('[data-act],[data-foreign],[data-close],[data-tab],[data-filter],[data-sact],[data-about],[data-pset],[data-sfilter],#stop-all,#d-close,#out-copy,#out-clear');
   const st = e.target.closest('[data-stmenu],[data-stpick]');
   if (st?.dataset.stmenu) { const m = $('#stmenu'); if (!m.hidden && m.dataset.id === st.dataset.stmenu) return closeStatusMenu(); return openStatusMenu(st.dataset.stmenu, st); }
   if (st && st.dataset.stpick !== undefined) {
@@ -926,8 +954,10 @@ document.addEventListener('click', async (e) => {
   if (el.id === 'out-clear') { log.clearedAt = log.offset; return drawLog(projects.find((x) => x.id === selected)); }
   if (el.dataset.about === 'edit') return editAbout(projects.find((x) => x.id === selected));
   if (el.dataset.about === 'cancel') { aboutEditing = false; aboutHtml = ''; return tick(true); }
+  if (el.dataset.pset === 'edit') return editSettings(projects.find((x) => x.id === selected));
+  if (el.dataset.pset === 'cancel') { infoEditing = false; return tick(true); }
   if (el.dataset.sfilter) return setFilter(el.dataset.sfilter);
-  if (el.dataset.tab) { if (el.dataset.tab !== 'about') aboutEditing = false; aboutHtml = ''; tab = el.dataset.tab; store.set('tab', tab); renderDrawer(); $('#term').dataset.drawn = ''; $('#term').innerHTML = ''; drawnErrors = ''; return tick(true); }
+  if (el.dataset.tab) { if (el.dataset.tab !== 'info') infoEditing = false; if (el.dataset.tab !== 'about') aboutEditing = false; aboutHtml = ''; tab = el.dataset.tab; store.set('tab', tab); renderDrawer(); $('#term').dataset.drawn = ''; $('#term').innerHTML = ''; drawnErrors = ''; return tick(true); }
   if (el.dataset.filter) { filter = el.dataset.filter; renderDrawer(); $('#term').dataset.drawn = ''; $('#term').innerHTML = ''; drawnErrors = ''; return tick(true); }
   if (el.dataset.sact) {
     const name = el.closest('[data-script]').dataset.script;
@@ -1143,6 +1173,18 @@ $('#activity').addEventListener('click', (e) => {
 });
 
 document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'pset-form') return;
+  e.preventDefault();
+  const form = new FormData(e.target);
+  const body = { name: form.get('name') ?? '', liveUrl: form.get('liveUrl') ?? '', openPort: form.get('openPort') === 'on' };
+  const r = await fetch(`/api/projects/${enc(selected)}/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body) });
+  if (!r.ok) { banner((await r.json().catch(() => ({}))).error ?? `HTTP ${r.status}`); return; }
+  infoEditing = false;
+  await refresh();
+  tick(true);
+});
+
+document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'about-form') return;
   e.preventDefault();
   const form = new FormData(e.target);
@@ -1202,7 +1244,7 @@ const UI_VERSION = document.querySelector('meta[name="oberth-ui"]')?.content;
 async function checkUi() {
   if (!UI_VERSION) return;
   try { const r = await fetch('/api/ui'); if (!r.ok || (await r.json()).version === UI_VERSION) return; } catch { return; }
-  const busy = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '') || aboutEditing || !$('#veil').hidden || !$('#idea-veil').hidden || [...document.querySelectorAll('textarea')].some((t) => t.value);
+  const busy = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '') || aboutEditing || infoEditing || !$('#veil').hidden || !$('#idea-veil').hidden || [...document.querySelectorAll('textarea')].some((t) => t.value);
   if (!busy) location.reload();
 }
 setInterval(checkUi, 5000);

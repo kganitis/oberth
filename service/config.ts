@@ -1,7 +1,7 @@
-// Oberth's configuration: one JSON file in the state dir, read once at start. Everything a person must answer for
-// Oberth to work on their Mac lives here; everything else is code, made easy to change (see CUSTOMIZE.md).
-// A missing file means the defaults below, so a fresh clone starts as is.
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+// Oberth's configuration: one JSON file in the state dir, read at start and again whenever it changes (watchConfig).
+// Everything a person must answer for Oberth to work on their Mac lives here; everything else is code, made easy to
+// change (see CUSTOMIZE.md). A missing file means the defaults below, so a fresh clone starts as is.
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,8 @@ export interface OberthConfig {
   /** where config.json was looked for, and the problems found in it (each one fell back to the default) */
   file: string;
   problems: string[];
+  /** set when config.json exists but isn't JSON: a reload then keeps what is running */
+  unreadable?: true;
 }
 
 const home = homedir();
@@ -48,6 +50,7 @@ export const REPO_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 const expand = (p: string, h = home): string => (p === '~' ? h : p.startsWith('~/') ? join(h, p.slice(2)) : p);
 const tilde = (p: string, h = home): string => (p === h ? '~' : p.startsWith(h + '/') ? `~${p.slice(h.length)}` : p);
 const LABEL = /^[a-z0-9][a-z0-9-]{0,30}$/;
+const LIVE_URL = /^https?:\/\/[^\s"'<>]+$/;
 
 /** The defaults for everything; modules all on except backup, which needs a backup script of your own. */
 export function defaultConfig(stateDir: string, logDir: string, h = home): Omit<OberthConfig, 'file' | 'problems'> {
@@ -108,7 +111,7 @@ export function parseConfig(raw: unknown, stateDir: string, logDir: string, h = 
         if (!isObj(v)) { problems.push(`projects.${id}: must be an object`); continue; }
         const d: Defaults[string] = {};
         if (typeof v.name === 'string' && v.name) d.name = v.name;
-        if (typeof v.liveUrl === 'string' && /^https?:\/\/[^\s"'<>]+$/.test(v.liveUrl)) d.liveUrl = v.liveUrl;
+        if (typeof v.liveUrl === 'string' && LIVE_URL.test(v.liveUrl)) d.liveUrl = v.liveUrl;
         else if (v.liveUrl !== undefined) problems.push(`projects.${id}.liveUrl: must be an http(s) URL`);
         if (v.openPort === true) d.openPort = true;
         c.projects[id] = d;
@@ -165,10 +168,91 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, h = home): Ober
     try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e: any) { pre.push(`config.json can't be read (${e.message}); using the defaults`); }
   }
   const c = parseConfig(raw, stateDir, logDir, h);
-  return { ...c, file, problems: [...pre, ...c.problems] };
+  return { ...c, file, problems: [...pre, ...c.problems], ...(pre.length ? { unreadable: true as const } : {}) };
 }
 
 export const config: OberthConfig = loadConfig();
+
+// ---------- changes while running ----------
+
+/** What decides which parts run and where they listen: a change to these waits for a restart. */
+export const RESTART_FIELDS = ['roots', 'port', 'proxyPort', 'assistant', 'modules', 'backup', 'self'] as const;
+
+/**
+ * Takes up a freshly read config into the running one: the per-project settings, exclude, browser and editor change in
+ * place (the same objects the service already holds), the rest stays as it started. Returns the fields that differ
+ * and wait for a restart. A config.json that isn't JSON (half saved, a typo) changes nothing.
+ */
+export function applyConfig(into: OberthConfig, next: OberthConfig): { restart: string[]; error?: string } {
+  if (next.unreadable) return { restart: [], error: next.problems[0] };
+  for (const k of Object.keys(into.projects)) delete into.projects[k];
+  Object.assign(into.projects, next.projects);
+  into.exclude.splice(0, into.exclude.length, ...next.exclude);
+  into.browser = next.browser;
+  into.editor = next.editor;
+  into.problems = next.problems;
+  return { restart: RESTART_FIELDS.filter((k) => JSON.stringify(into[k]) !== JSON.stringify(next[k])) };
+}
+
+/** Calls back shortly after config.json is written. The folder is watched, since a save often replaces the file. */
+export function watchConfig(file: string, onChange: () => void): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const w = watch(dirname(file), (_event, name) => {
+      if (name !== basename(file)) return;
+      clearTimeout(timer);
+      timer = setTimeout(onChange, 250);
+    });
+    w.on('error', () => w.close());
+    return () => { clearTimeout(timer); w.close(); };
+  } catch { return () => {}; }
+}
+
+/** A project's own settings, as the dashboard's drawer edits them. */
+export interface ProjectSettings { name?: string; liveUrl?: string; openPort?: true }
+
+/** The drawer's form, checked: empty fields are left out; anything wrong throws a message for the person. */
+export function cleanProjectSettings(body: unknown): ProjectSettings {
+  if (!isObj(body)) throw new Error('expected an object');
+  const s: ProjectSettings = {};
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (name) {
+    if (name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) throw new Error('the name must be one line of at most 80 characters');
+    s.name = name;
+  }
+  const url = typeof body.liveUrl === 'string' ? body.liveUrl.trim() : '';
+  if (url) {
+    if (url.length > 500 || !LIVE_URL.test(url)) throw new Error('the live site must be an http:// or https:// address');
+    s.liveUrl = url;
+  }
+  if (body.openPort === true) s.openPort = true;
+  return s;
+}
+
+/**
+ * Writes one project's settings into config.json, keeping everything else in the file as it was: the three fields
+ * are replaced, other keys of the project's entry stay, and an entry left empty goes. Refuses a file it can't read,
+ * rather than overwrite what the person wrote. Written whole and renamed into place, so a reader never sees half.
+ */
+export function writeProjectSettings(file: string, id: string, s: ProjectSettings): void {
+  let raw: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(readFileSync(file, 'utf8')); } catch { throw new Error("config.json isn't valid JSON; fix it by hand first"); }
+    if (!isObj(parsed)) throw new Error("config.json isn't a JSON object; fix it by hand first");
+    raw = parsed;
+  }
+  if (raw.projects !== undefined && !isObj(raw.projects)) throw new Error('config.json "projects" isn\'t an object; fix it by hand first');
+  const projects = (raw.projects ?? {}) as Record<string, unknown>;
+  const prev = isObj(projects[id]) ? projects[id] as Record<string, unknown> : {};
+  const { name: _n, liveUrl: _l, openPort: _o, ...rest } = prev;
+  const entry = { ...rest, ...s };
+  if (Object.keys(entry).length) projects[id] = entry; else delete projects[id];
+  raw.projects = projects;
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(raw, null, 2) + '\n');
+  renameSync(tmp, file);
+}
 
 // ---------- roots and project ids ----------
 

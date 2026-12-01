@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
@@ -34,7 +35,7 @@ import type { Runner } from './runner.ts';
 import { scriptNames, type ScriptRunner } from './scripts.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 import { pmOf, type Defaults, type Listener, type Mode, type Project } from './types.ts';
-import { excluded, projectId, rootLabel, type Root } from './config.ts';
+import { cleanProjectSettings, excluded, projectId, rootLabel, type ProjectSettings, type Root } from './config.ts';
 
 export interface AppDeps {
   projects: () => Project[];
@@ -47,6 +48,8 @@ export interface AppDeps {
   iconsDir: string | string[];
   dashboardDir: string;
   defaults: Defaults;
+  /** writes a project's own settings (name, live URL, openPort) into config.json and takes them up; absent means the drawer can't */
+  saveProjectConfig?: (id: string, s: ProjectSettings) => void;
   listeners: () => Promise<Listener[]>;
   pathEnv: string;
   freePort: () => Promise<number>;
@@ -97,7 +100,7 @@ function tail(file: string, bytes = 16_384): string {
 }
 
 const STATIC: Record<string, string> = { '/app.js': 'text/javascript', '/ideas.js': 'text/javascript', '/logbook.js': 'text/javascript', '/style.css': 'text/css', '/logo.svg': 'image/svg+xml', '/emblem.svg': 'image/svg+xml' };
-/** The pages' files: when any of them changes on disk, open pages reload themselves (uiVersion). */
+/** The pages' files: when any of them changes on disk, or the setup changes, open pages reload themselves (uiVersion). */
 const UI_FILES = ['index.html', 'logbook.html', 'about.html', 'sidebar.html', ...Object.keys(STATIC).map((p) => p.slice(1))];
 const portOf = (url?: string): number | undefined => (url ? Number(new URL(url).port) || undefined : undefined);
 
@@ -304,6 +307,8 @@ export function createApp(deps: AppDeps) {
       memory: active && st.pid ? await (deps.groupRss ?? groupRss)(st.pid) : undefined,
       node: p.starter.type === 'npm-dev' || p.kind === 'window' ? node : undefined,
       liveUrl: await liveUrl(p, deps.defaults), logPath: tilde(runner.logPath(p.id)), address: addressFor(p),
+      // what config.json says for this project, for the drawer's Settings; editable when saving is wired
+      settings: { ...(deps.defaults[p.id] ?? {}), editable: !!deps.saveProjectConfig },
     };
   }
 
@@ -482,7 +487,9 @@ export function createApp(deps: AppDeps) {
   function uiVersion(): string {
     let newest = 0;
     for (const f of UI_FILES) { try { newest = Math.max(newest, statSync(join(deps.dashboardDir, f)).mtimeMs); } catch { /* a dashboard without it */ } }
-    return String(Math.round(newest));
+    // the setup too, so a changed config.json (another editor, a problem fixed) reaches pages already open
+    const conf = createHash('sha1').update(JSON.stringify(setup())).digest('hex').slice(0, 8);
+    return `${Math.round(newest)}-${conf}`;
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -779,6 +786,13 @@ export function createApp(deps: AppDeps) {
           let ask;
           try { ask = cleanAsk(body); } catch (e: any) { throw new HttpError(400, e.message); }
           try { return json(res, addAsk(deps.stateDir, p.id, ask)); } catch (e: any) { throw new HttpError(409, e.message); }
+        }
+        case 'settings': {
+          if (!deps.saveProjectConfig) throw new HttpError(404, "settings can't be saved here");
+          let st;
+          try { st = cleanProjectSettings(body); } catch (e: any) { throw new HttpError(400, e.message); }
+          try { deps.saveProjectConfig(p.id, st); } catch (e: any) { throw new HttpError(409, e.message); }
+          return json(res, { ok: true, settings: st });
         }
         case 'hide': setFlag('hidden', p.id, true); return json(res, { ok: true });
         case 'unhide': setFlag('hidden', p.id, false); return json(res, { ok: true });

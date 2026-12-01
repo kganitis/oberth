@@ -1,6 +1,6 @@
 // The only place real dependencies are wired: config.json decides the roots, the assistant, the editor, the browser
 // and which modules run; everything below hands those to the parts that need them. Tests build the same createApp()
-// with fakes (tests/server.test.ts).
+// with fakes (tests/server.test.ts). When config.json changes, reload() takes up what can change while running.
 import { realpathSync } from 'node:fs';
 import { createServer as netServer } from 'node:net';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import { assistantOf } from './assistant.ts';
 import { ensureToken } from './auth.ts';
 import { readBackupStatus } from './backupstatus.ts';
 import { baseEnv } from './commands.ts';
-import { basePath, config, REPO_DIR, resolveNodeBin } from './config.ts';
+import { applyConfig, basePath, config, loadConfig, REPO_DIR, resolveNodeBin, watchConfig, writeProjectSettings } from './config.ts';
 import { discoverProjects } from './discover.ts';
 import { EDITORS, editorOf } from './editors.ts';
 import { makeEffects } from './effects.ts';
@@ -37,10 +37,32 @@ const root = REPO_DIR;
 const on = config.modules;
 const defaults = config.projects;
 const assistant = assistantOf(config.assistant);
-const editor = editorOf(config.editor);
-const problems = [...config.problems];
-if (!EDITORS.some((e) => e.id === config.editor)) problems.push(`editor: "${config.editor}" isn't one of ${EDITORS.map((e) => e.id).join(', ')}; using ${editor.label}`);
-for (const p of problems) console.error(`config: ${p}`);
+// what effects and the pages read: the same objects throughout, changed in place by settle()
+const fx = { browser: config.browser, editor: editorOf(config.editor), assistant };
+const ui = { editor: { id: fx.editor.id, label: fx.editor.label }, browser: config.browser, modules: { ...on }, problems: [] as string[] };
+let restart: string[] = [];
+let unreadable: string | undefined;
+/** The editor, browser and problems from config as it is now. */
+function settle() {
+  const editor = editorOf(config.editor);
+  fx.browser = config.browser; fx.editor = editor;
+  ui.editor = { id: editor.id, label: editor.label }; ui.browser = config.browser;
+  ui.problems = [
+    ...(unreadable ? [`${unreadable.replace(/; using the defaults$/, '')}; still running with the last good settings`] : config.problems),
+    ...(EDITORS.some((e) => e.id === config.editor) ? [] : [`editor: "${config.editor}" isn't one of ${EDITORS.map((e) => e.id).join(', ')}; using ${editor.label}`]),
+    ...(restart.length ? [`${restart.join(', ')} changed; that takes effect when Oberth restarts`] : []),
+  ];
+}
+settle();
+for (const p of ui.problems) console.error(`config: ${p}`);
+/** config.json was written (by hand, an agent or the drawer): take up what can change while running. */
+function reload() {
+  const r = applyConfig(config, loadConfig());
+  unreadable = r.error;
+  if (!r.error) restart = r.restart;
+  settle();
+  console.log(`config.json reloaded${ui.problems.length ? `: ${ui.problems.join('; ')}` : ''}`);
+}
 
 const projects = () => discoverProjects(config.roots, defaults, config.exclude);
 // Oberth is left out of its own project list, but what was done on it is worth finding and keeping (config.json "self")
@@ -94,7 +116,7 @@ app = createApp({
   projects,
   runner,
   scripts,
-  effects: makeEffects({ browser: config.browser, editor, assistant }),
+  effects: makeEffects(fx),
   assistant,
   token: ensureToken(config.stateDir),
   stateDir: config.stateDir,
@@ -102,12 +124,13 @@ app = createApp({
   iconsDir: join(config.stateDir, 'icons'),
   dashboardDir: join(root, 'dashboard'),
   defaults,
+  saveProjectConfig: (id, st) => { writeProjectSettings(config.file, id, st); reload(); },
   listeners: listListeners,
   pathEnv,
   node: nodeVersionOf(pathEnv),
   roots: config.roots, exclude: config.exclude, ...(config.self ? { self } : {}),
   port: config.port,
-  ui: { editor: { id: editor.id, label: editor.label }, browser: config.browser, modules: { ...on }, problems },
+  ui,
   proxyUp: () => proxyUp, proxyPort: config.proxyPort,
   ...(outside ? { outside: { facts: (id: string) => outside.facts(id), openable: (url: string) => openable(url, outside.projects()) } } : {}),
   freePort,
@@ -124,6 +147,8 @@ app = createApp({
   } : {}),
   ...(on.agenda ? { agenda: new Agenda({ stateDir: config.stateDir, roots: config.roots.map((r) => realOr(r.path)), sources }) } : {}),
 });
+
+watchConfig(config.file, reload);
 
 app.server.listen(config.port, '127.0.0.1', () => console.log(`oberth on http://127.0.0.1:${config.port}/`));
 

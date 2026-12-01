@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { excluded, loadConfig, parseConfig, projectId, rootOf, stateDirOf } from '../service/config.ts';
+import { applyConfig, cleanProjectSettings, excluded, loadConfig, parseConfig, projectId, rootOf, stateDirOf, watchConfig, writeProjectSettings } from '../service/config.ts';
 import { makeTree } from './fixtures/tree.ts';
 
 const H = '/Users/someone';
@@ -90,4 +90,83 @@ test('excluded: by name only at the top level, by path anywhere', () => {
   assert.equal(excluded(['secret'], r, 'secret', '/dev/secret'), true);
   assert.equal(excluded(['secret'], r, 'group/secret', '/dev/group/secret'), false);
   assert.equal(excluded(['/dev/group/secret'], r, 'group/secret', '/dev/group/secret'), true);
+});
+
+// ---------- changes while running ----------
+
+const withFile = (content?: string) => {
+  const dir = mkdtempSync(join(tmpdir(), 'oberth-conf-'));
+  if (content !== undefined) writeFileSync(join(dir, 'config.json'), content);
+  return { dir, file: join(dir, 'config.json'), load: () => loadConfig({ OBERTH_STATE_DIR: dir }, H) };
+};
+
+test('applyConfig: per-project settings, exclude, browser and editor change in place; the rest waits for a restart', () => {
+  const f = withFile(JSON.stringify({ projects: { a: { name: 'A' } }, exclude: ['x'] }));
+  const running = f.load();
+  const projects = running.projects, exclude = running.exclude;
+  writeFileSync(f.file, JSON.stringify({ projects: { b: { liveUrl: 'https://b.example' } }, exclude: ['y'], browser: 'Arc', editor: 'zed', port: 7788, modules: { ideas: false } }));
+  const r = applyConfig(running, f.load());
+  assert.equal(running.projects, projects, 'the same object, so the service sees it');
+  assert.deepEqual(projects, { b: { liveUrl: 'https://b.example' } });
+  assert.equal(running.exclude, exclude);
+  assert.deepEqual(exclude, ['y']);
+  assert.equal(running.browser, 'Arc');
+  assert.equal(running.editor, 'zed');
+  assert.deepEqual(r.restart, ['port', 'modules']);
+  assert.equal(running.port, 7777, 'still listening where it started');
+});
+
+test('applyConfig: a config.json that is not JSON changes nothing', () => {
+  const f = withFile(JSON.stringify({ projects: { a: { name: 'A' } } }));
+  const running = f.load();
+  writeFileSync(f.file, '{ "projects": ');
+  const r = applyConfig(running, f.load());
+  assert.match(r.error!, /can't be read/);
+  assert.deepEqual(running.projects, { a: { name: 'A' } });
+});
+
+test('cleanProjectSettings: trims, leaves out empty fields, refuses what config.json would refuse', () => {
+  assert.deepEqual(cleanProjectSettings({ name: '  ', liveUrl: '', openPort: false }), {});
+  assert.deepEqual(cleanProjectSettings({ name: ' N ', liveUrl: ' http://n.example/x ', openPort: true }), { name: 'N', liveUrl: 'http://n.example/x', openPort: true });
+  assert.throws(() => cleanProjectSettings({ liveUrl: 'ftp://n.example' }), /http/);
+  assert.throws(() => cleanProjectSettings({ name: 'x'.repeat(81) }), /80/);
+  assert.throws(() => cleanProjectSettings('nope'));
+});
+
+test('writeProjectSettings: changes one project and keeps the rest of the file', () => {
+  const f = withFile(JSON.stringify({ roots: ['~/code'], projects: { a: { name: 'A', liveUrl: 'https://a.example', note: 'mine' }, b: { name: 'B' } } }));
+  writeProjectSettings(f.file, 'a', { openPort: true });
+  const raw = JSON.parse(readFileSync(f.file, 'utf8'));
+  assert.deepEqual(raw, { roots: ['~/code'], projects: { a: { note: 'mine', openPort: true }, b: { name: 'B' } } });
+  writeProjectSettings(f.file, 'b', {});
+  assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')).projects, { a: { note: 'mine', openPort: true } }, 'an empty entry goes');
+  assert.match(readFileSync(f.file, 'utf8'), /^{\n  "roots"/, 'indented for a person to read');
+});
+
+test('writeProjectSettings: creates config.json when missing, refuses one it cannot read', () => {
+  const f = withFile();
+  writeProjectSettings(f.file, 'a', { name: 'A' });
+  assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')), { projects: { a: { name: 'A' } } });
+  const bad = withFile('{ oops');
+  assert.throws(() => writeProjectSettings(bad.file, 'a', { name: 'A' }), /fix it by hand/);
+  assert.equal(readFileSync(bad.file, 'utf8'), '{ oops', 'left as it was');
+  const odd = withFile(JSON.stringify({ projects: [] }));
+  assert.throws(() => writeProjectSettings(odd.file, 'a', { name: 'A' }), /projects/);
+});
+
+test('watchConfig: calls back after config.json is written, not for other files', async () => {
+  const f = withFile('{}');
+  let calls = 0;
+  const stop = watchConfig(f.file, () => calls++);
+  try {
+    await new Promise((r) => setTimeout(r, 600)); // macOS may still report the file's creation
+    calls = 0;
+    writeFileSync(join(f.dir, 'token'), 'x');
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(calls, 0);
+    writeFileSync(f.file, '{"browser":"Arc"}');
+    const end = Date.now() + 3000;
+    while (!calls && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(calls >= 1);
+  } finally { stop(); }
 });

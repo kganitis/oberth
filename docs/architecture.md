@@ -13,7 +13,7 @@ Oberth is a Node service, a dashboard it serves, a macOS menu bar app, and a com
                  └── state: ~/Library/Application Support/oberth (config.json, about.json, …)
 ```
 
-`service/main.ts` is the only place real dependencies are wired: it reads `config.json` (`config.ts`), picks the assistant and editor, and hands the parts what they need. Everything else takes its dependencies as arguments, which is how the tests build the same `createApp(deps)` with fakes. Shared types are in `service/types.ts`.
+`service/main.ts` is the only place real dependencies are wired: it reads `config.json` (`config.ts`), picks the assistant and editor, and hands the parts what they need. It watches the file too: on a change, `applyConfig` updates the per-project settings, `exclude`, the browser and the editor in place (the same objects the parts were handed), and reports the other fields as waiting for a restart. Everything else takes its dependencies as arguments, which is how the tests build the same `createApp(deps)` with fakes. Shared types are in `service/types.ts`.
 
 There is no build step. Node 22.18 or newer runs the `.ts` files directly through type stripping, so the TypeScript must be erasable: no enums, namespaces or parameter properties, and imports use `.ts` extensions. `npm run typecheck` runs `tsc --noEmit`.
 

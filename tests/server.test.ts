@@ -5,7 +5,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeTree } from './fixtures/tree.ts';
-import { createApp } from '../service/server.ts';
+import { createApp, type AppDeps } from '../service/server.ts';
 import { Recall } from '../service/recall.ts';
 import { Runner } from '../service/runner.ts';
 import { ScriptRunner } from '../service/scripts.ts';
@@ -14,6 +14,7 @@ import { loadSettings } from '../service/settings.ts';
 import { Agenda, type AgendaSources } from '../service/agenda.ts';
 import type { ClaudeSession } from '../service/claudesessions.ts';
 import type { Defaults, Listener, Project } from '../service/types.ts';
+import type { ProjectSettings } from '../service/config.ts';
 
 /**
  * Fake leftovers: SIGTERM to one of these pids makes it exit (drop out of the fake listener list) at once,
@@ -35,7 +36,7 @@ const TOKEN = 'a'.repeat(64);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 5000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error('timeout'); await sleep(50); } };
 
-function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean> } = {}) {
+function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean>; saveProjectConfig?: (id: string, s: ProjectSettings) => void; ui?: AppDeps['ui'] } = {}) {
   const dir = makeTree({ 'a.txt': '' });
   const projects: Project[] = opts.projects ?? [
     { id: 'app', relPath: 'app', dir, name: 'App', kind: 'app', starter: { type: 'override', argv: [process.execPath, FAKE] }, scripts: { test: 'x', typecheck: 'x', slow: 'x', dev: 'x', predev: 'x' }, needsInstall: false },
@@ -52,7 +53,7 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
   const runner = new Runner({ logDir: mkdtempSync(join(tmpdir(), 'logs-')), onReady: (id, url) => app.onReady(id, url), onStatus: (id, st, from) => app.onStatus(id, st, from), windowGraceMs: 300 });
   const activity = new ActivityLog(stateDir);
   app = createApp({
-    projects: () => projects, runner, scripts, token: TOKEN, stateDir, defaults: opts.defaults ?? {},
+    projects: () => projects, runner, scripts, token: TOKEN, stateDir, defaults: opts.defaults ?? {}, saveProjectConfig: opts.saveProjectConfig,
     iconsDir: makeTree({ 'app.svg': '<svg>app</svg>' }),
     dashboardDir: opts.dashboardDir ?? makeTree({ 'index.html': '<html><head><title>x</title></head><body></body></html>', 'app.js': '', 'logbook.html': '<html><head><title>l</title></head><body>logbook page</body></html>', 'logbook.js': '', 'style.css': '', 'logo.svg': '<svg/>', 'emblem.svg': '<svg/>', 'about.html': '<html>about page</html>' }),
     listeners: async () => opts.listeners?.(dir) ?? [],
@@ -62,6 +63,7 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
     proxyUp: () => !!opts.proxy, proxyPort: 7700, outside: opts.outside,
     roots: opts.devRoot ? [{ path: opts.devRoot, label: 'dev' }] : [], exclude: ['private-one', 'private-two'], self: { id: 'oberth', name: 'Oberth', dir: '/oberth' },
     ...(opts.modules ? { ui: { editor: { id: 'vscode', label: 'VS Code' }, browser: 'Safari', modules: opts.modules } } : {}),
+    ...(opts.ui ? { ui: opts.ui } : {}),
     assistant: opts.noAssistant ? { id: 'none', label: '' } : { id: 'claude', label: 'Claude', open: () => {}, openSession: () => {}, openNew: () => {}, states: async (dirs) => new Map([[dirs[0], { sessionId: 'local_1', title: 'work', at: 1, working: true, others: 0 }]]) },
     backupLog: '/logs/backup.log',
     recall: new Recall({ projects: () => [{ id: 'app', name: 'App', dir }], sessions: () => [], about: () => ({ app: { notes: 'Left at the zebra.' } }), transcriptsRoot: stateDir }),
@@ -176,6 +178,29 @@ test('pin marks the project pinned and persists, apart from hidden', async () =>
   assert.deepEqual(loadSettings(s.stateDir).hidden, []);
   await s.post('/api/projects/app/unpin');
   assert.deepEqual(loadSettings(s.stateDir).pinned, []);
+});
+
+test('settings: the drawer saves a known project\'s name, live URL and openPort, checked, and Info shows them', async () => {
+  const defaults: Defaults = {};
+  const saved: [string, ProjectSettings][] = [];
+  const s = setup({ defaults, saveProjectConfig: (id, st) => { saved.push([id, st]); defaults[id] = st; } });
+  assert.equal((await s.call('POST', '/api/projects/app/settings', {}, { name: 'X' })).status, 403); // token needed
+  assert.equal((await s.post('/api/projects/nope/settings', { name: 'X' })).status, 404);
+  assert.equal((await s.post('/api/projects/app/settings', { liveUrl: 'javascript:alert(1)' })).status, 400);
+  assert.equal((await s.post('/api/projects/app/settings', { name: 'two\nlines' })).status, 400);
+  assert.deepEqual(saved, []);
+  const r = await s.post('/api/projects/app/settings', { name: ' Shiny ', liveUrl: 'https://shiny.example', openPort: true, extra: 'ignored' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(saved, [['app', { name: 'Shiny', liveUrl: 'https://shiny.example', openPort: true }]]);
+  const info = JSON.parse((await s.call('GET', '/api/projects/app/info', { 'X-Oberth-Token': TOKEN })).body);
+  assert.deepEqual(info.settings, { name: 'Shiny', liveUrl: 'https://shiny.example', openPort: true, editable: true });
+});
+
+test('settings: without saving wired, the drawer can\'t edit them', async () => {
+  const s = setup();
+  assert.equal((await s.post('/api/projects/app/settings', { name: 'X' })).status, 404);
+  const info = JSON.parse((await s.call('GET', '/api/projects/app/info', { 'X-Oberth-Token': TOKEN })).body);
+  assert.equal(info.settings.editable, false);
 });
 
 test('foreign stop with a pid not in the current foreign list → 404', async () => {
@@ -823,11 +848,20 @@ test('ui version: pages carry the version of their files, and it changes when a 
   const s = setup({ dashboardDir: dir });
   const version = async () => JSON.parse((await s.call('GET', '/api/ui')).body).version;
   const before = await version();
-  assert.match(before, /^\d+$/);
+  assert.match(before, /^\d+-[0-9a-f]{8}$/);
   for (const page of ['/', '/logbook']) assert.ok((await s.call('GET', page)).body.includes(`<meta name="oberth-ui" content="${before}">`), page);
   const later = new Date(Date.now() + 60_000);
   utimesSync(join(dir, 'app.js'), later, later);
   assert.notEqual(await version(), before, 'a changed file gives a new version');
+});
+
+test('ui version: a changed setup (config.json reloaded with another editor) gives a new version too', async () => {
+  const ui = { editor: { id: 'vscode', label: 'VS Code' }, browser: 'Safari', modules: {} as Record<string, boolean>, problems: [] as string[] };
+  const s = setup({ ui });
+  const version = async () => JSON.parse((await s.call('GET', '/api/ui')).body).version;
+  const before = await version();
+  ui.editor = { id: 'zed', label: 'Zed' };
+  assert.notEqual(await version(), before);
 });
 
 test('sidebar counts: every page is served with the Needs you and Ideas counts, the script-free About page included', async () => {
