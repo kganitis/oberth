@@ -4,7 +4,7 @@ For agent sessions (Claude Code or any other) working in a project under one of 
 
 ## The tools
 
-Every Claude Code session has Oberth's MCP server (`oberth`, registered by `scripts/install.sh`; other MCP clients can add it too, see `CUSTOMIZE.md`), whose tools match the commands below: `projects`, `project`, `check`, `set_about`, `ask`, `asks`, `close_ask`, `idea`, `ideas`, `agenda`, `search`, `recap`, plus `launch`, `stop` and `output` to start a project's dev server, read its log and stop it. Use the tools when they are there; the command line does the same from any shell.
+Every Claude Code session has Oberth's MCP server (`oberth`, registered by `scripts/install.sh`; other MCP clients can add it too, see `CUSTOMIZE.md`), whose tools match the commands below: `projects`, `project`, `check`, `set_about`, `set_settings`, `ask`, `asks`, `close_ask`, `idea`, `ideas`, `agenda`, `search`, `recap`, plus `launch`, `stop` and `output` to start a project's dev server, read its log and stop it. Use the tools when they are there; the command line does the same from any shell.
 
 `oberth` below means `node <oberth>/scripts/oberth.ts`, where `<oberth>` is the folder you cloned Oberth into (an alias in your shell profile saves typing). Both talk to the running service, take a project id or a path, and default to the current folder (for the tools, the session's folder).
 
@@ -12,6 +12,7 @@ Every Claude Code session has Oberth's MCP server (`oberth`, registered by `scri
 - `oberth show`: what Oberth knows about this project: kind, the command it starts, live site, stack, About.
 - `oberth check`: launches the project without opening a browser, waits for a page (up to 3 minutes, an install included), checks that the page answers, stops it again, and reports missing About fields. Before launching it prints Oberth's pre-flight findings, if any: dependencies out of date with the lockfile (Launch installs those first), Python packages a `.venv` launch needs that aren't in that venv, a Node version that `.nvmrc`, `.node-version` or `engines.node` rules out, a program the launch needs that isn't there (`hugo`, `python3`, a `.venv/bin/…` named in `.oberth.json`), or a port the project names (`--port`, `-p`, `PORT=`, `url`) already held by something else. `oberth show` lists them too. Exit code 0 means integrated correctly, 1 means problems were listed, 2 means the project couldn't be found or the service is down.
 - `oberth about --description … --status … --next … [--released WHERE | --not-released]`: changes only the fields given.
+- `oberth settings [--name …] [--live-url …] [--open-port | --no-open-port]`: the project's name, live URL and whether it opens on its own port, kept in Oberth's `config.json` (as the dashboard's drawer sets them), never in the project. Only the fields given change; an empty `--name` or `--live-url` goes back to what Oberth finds. With no options it shows them.
 - `oberth ask "…" [--detail …] [--project id|path]`: leaves something for the owner on the Agenda (see below).
 - `oberth asks`: this project's open asks, with their ids.
 - `oberth done <id>`: closes an ask.
@@ -67,7 +68,7 @@ Before creating it, tell the owner. In a repo that is or may become public, keep
 While Oberth runs, every project with a page answers at `http://<name>.localhost:7700/` as well as on its dev server's own port, through a proxy in the Oberth service (on this Mac only; the port is `proxyPort` in `config.json`). `launch` and `show` give both. Oberth opens the stable address in the browser, and Hugo's links and live reload use it. Vite's hot reload works through it too.
 
 What can break behind a different address, and what to do:
-- **A login redirect pinned to a port** (an OAuth `redirect_uri` such as `http://127.0.0.1:5173/callback`): the login starts on one address and returns to another, so it fails. Set `"openPort": true` for that project under `projects` in `config.json` (or tick "Open on its own port" in the drawer's Info tab, Settings), and Oberth opens it on its own port instead.
+- **A login redirect pinned to a port** (an OAuth `redirect_uri` such as `http://127.0.0.1:5173/callback`): the login starts on one address and returns to another, so it fails. Run `oberth settings --open-port` (the `set_settings` tool with `openPort: true`, or "Open on its own port" in the drawer's Info tab, Settings), and Oberth opens it on its own port instead.
 - **A server that rejects the `Host` header**: add the stable name to its allowed hosts (Vite allows `.localhost` names by default).
 - **Absolute links built from a fixed `localhost:<port>`** still work, they just leave the stable address.
 

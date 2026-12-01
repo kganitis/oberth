@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Api, type Ctx, OberthError, agenda, idea, ideaNote, ideas, launch, resolveProject, stop } from '../scripts/client.ts';
+import { type Api, type Ctx, OberthError, agenda, idea, ideaNote, ideas, launch, resolveProject, setSettings, settings, stop } from '../scripts/client.ts';
 import { createMcp } from '../scripts/mcpserver.ts';
 
 const proj = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, kind: 'app', status: 'stopped', foreign: [], ...extra });
@@ -125,7 +125,7 @@ test('every tool has a name, a description and an object schema whose required f
   const handle = createMcp(devTree().ctx(fakeApi({})), '1', () => {});
   const { result }: any = await handle(rpc(1, 'tools/list'));
   const names = result.tools.map((t: any) => t.name);
-  assert.deepEqual(names.sort(), ['agenda', 'ask', 'asks', 'check', 'close_ask', 'idea', 'ideas', 'launch', 'output', 'project', 'projects', 'recap', 'search', 'set_about', 'stop']);
+  assert.deepEqual(names.sort(), ['agenda', 'ask', 'asks', 'check', 'close_ask', 'idea', 'ideas', 'launch', 'output', 'project', 'projects', 'recap', 'search', 'set_about', 'set_settings', 'stop']);
   for (const t of result.tools) {
     assert.ok(t.description.length > 20, t.name);
     assert.equal(t.inputSchema.type, 'object');
@@ -164,6 +164,33 @@ test('a tool answers as text; failures come back as the tool result with isError
     assert.deepEqual((posts.find(([path]) => path === '/api/projects/app/about')?.[1] as any)?.notes, 'Waiting on my pick.');
     posts.length = 0;
   }
+});
+
+test('settings: only the fields given change, empty goes back to what Oberth finds, and it shows the result', async () => {
+  const { ctx } = devTree();
+  const posts: [string, unknown][] = [];
+  const info = { liveUrl: 'https://found.example', settings: { name: 'Shiny', openPort: true, editable: true } as Record<string, unknown> };
+  const api = fakeApi({ '/api/projects': [proj('app', { name: 'Shiny' })], '/api/projects/app/info': () => info }, posts);
+  assert.match(await settings(ctx(api), 'app'), /name\s+Shiny\n.*not set: https:\/\/found\.example, found by Oberth.*\n.*yes: opens on its own port/);
+  await setSettings(ctx(api), 'app', { liveUrl: 'https://shiny.example' });
+  assert.deepEqual(posts.at(-1), ['/api/projects/app/settings', { name: 'Shiny', openPort: true, liveUrl: 'https://shiny.example' }], 'name and openPort kept, editable not sent');
+  await setSettings(ctx(api), 'app', { name: '', openPort: false });
+  assert.deepEqual(posts.at(-1), ['/api/projects/app/settings', { name: '', openPort: false }]);
+  info.settings = { editable: false };
+  await assert.rejects(setSettings(ctx(api), 'app', { name: 'X' }), /can't save project settings/);
+});
+
+test('set_settings: with no fields it shows them, with some it saves', async () => {
+  const { ctx } = devTree();
+  const posts: [string, unknown][] = [];
+  const api = fakeApi({ '/api/projects': [proj('app')], '/api/projects/app/info': { settings: { editable: true } } }, posts);
+  const handle = createMcp(ctx(api), '1', () => {});
+  const shown: any = await handle(rpc(1, 'tools/call', { name: 'set_settings', arguments: { project: 'app' } }));
+  assert.match(shown.result.content[0].text, /^name\s+\(not set: app/);
+  assert.equal(posts.length, 0);
+  const saved: any = await handle(rpc(2, 'tools/call', { name: 'set_settings', arguments: { project: 'app', openPort: true } }));
+  assert.match(saved.result.content[0].text, /^Saved the settings of app in config\.json\./);
+  assert.deepEqual(posts, [['/api/projects/app/settings', { openPort: true }]]);
 });
 
 test('a long tool reports progress when the client asked for it', async () => {

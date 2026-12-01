@@ -33,7 +33,8 @@ export function httpApi(base = BASE, token = readToken()): Api {
       throw new OberthError(`Oberth service isn't running on ${base}. Start it with: launchctl kickstart -k gui/$UID/${LABEL}`);
     }
     const text = await r.text();
-    if (!r.ok) throw new OberthError(`${path}: ${(() => { try { return JSON.parse(text).error; } catch { return text || `HTTP ${r.status}`; } })()}`);
+    // a value the service refused is the caller's to fix (1); a missing project or route stays 2
+    if (!r.ok) throw new OberthError(`${path}: ${(() => { try { return JSON.parse(text).error; } catch { return text || `HTTP ${r.status}`; } })()}`, r.status === 400 || r.status === 409 ? 1 : 2);
     return text;
   }
   const parse = (t: string) => (t ? JSON.parse(t) : undefined);
@@ -198,6 +199,36 @@ export async function setAbout(ctx: Ctx, arg: string | undefined, change: AboutC
   if (change.released === false) { next.released = undefined; next.releasedWhere = undefined; }
   await ctx.api.post(`/api/projects/${enc(p.id)}/about`, next);
   return `Saved the About of ${p.name}.\n\n${await show(ctx, p.id)}`;
+}
+
+export interface SettingsChange { name?: string; liveUrl?: string; openPort?: boolean }
+
+/**
+ * A project's name, live URL and openPort in config.json, as the dashboard's drawer sets them: only the fields given
+ * change; an empty name or live URL goes back to what Oberth finds, openPort false back to the stable address.
+ */
+export async function setSettings(ctx: Ctx, arg: string | undefined, change: SettingsChange): Promise<string> {
+  const p = await resolveProject(ctx, arg);
+  const { editable, ...cur } = (await ctx.api.get(`/api/projects/${enc(p.id)}/info`)).settings ?? {};
+  if (editable === false) throw new OberthError("This Oberth can't save project settings.", 1);
+  const next = { ...cur };
+  if (change.name !== undefined) next.name = change.name;
+  if (change.liveUrl !== undefined) next.liveUrl = change.liveUrl;
+  if (change.openPort !== undefined) next.openPort = change.openPort;
+  await ctx.api.post(`/api/projects/${enc(p.id)}/settings`, next);
+  return `Saved the settings of ${p.id} in config.json.\n\n${await settings(ctx, p.id)}`;
+}
+
+/** What config.json says for a project, and what that means. */
+export async function settings(ctx: Ctx, arg?: string): Promise<string> {
+  const p = await resolveProject(ctx, arg);
+  const info = await ctx.api.get(`/api/projects/${enc(p.id)}/info`);
+  const s = info.settings ?? {};
+  return [
+    `name         ${s.name ?? `(not set: ${p.name}, as Oberth found it)`}`,
+    `live url     ${s.liveUrl ?? (info.liveUrl ? `(not set: ${info.liveUrl}, found by Oberth)` : '(not set)')}`,
+    `open port    ${s.openPort ? 'yes: opens on its own port, not the stable address' : 'no: opens at its stable address'}`,
+  ].join('\n');
 }
 
 /** Leaves something for the owner that outlives this session; the session asking is recorded, so the Agenda can open it. */

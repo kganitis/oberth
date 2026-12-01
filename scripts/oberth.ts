@@ -3,6 +3,7 @@
 //   node ~/Dev/oberth/scripts/oberth.ts show   [id|path]
 //   node ~/Dev/oberth/scripts/oberth.ts check  [id|path]
 //   node ~/Dev/oberth/scripts/oberth.ts about  [id|path] [--description D] [--status S|none] [--next N] [--released WHERE | --not-released]
+//   node ~/Dev/oberth/scripts/oberth.ts settings [id|path] [--name N] [--live-url URL] [--open-port | --no-open-port]
 //   node ~/Dev/oberth/scripts/oberth.ts ask "what the owner must do" [--detail D] [--project id|path]
 //   node ~/Dev/oberth/scripts/oberth.ts asks   [id|path]
 //   node ~/Dev/oberth/scripts/oberth.ts done   <ask id>
@@ -24,7 +25,7 @@ const ctx: ops.Ctx = { api: ops.httpApi(), cwd: process.cwd(), sessionId: proces
 
 function fail(msg: string, code = 2): never { console.error(msg); process.exit(code); }
 
-const BOOLEAN = ['not-released', 'open', 'here'];
+const BOOLEAN = ['not-released', 'open', 'here', 'open-port', 'no-open-port'];
 function flags(args: string[], allowed: string[]): { pos: string[]; opts: Record<string, string | true> } {
   const pos: string[] = [];
   const opts: Record<string, string | true> = {};
@@ -56,6 +57,15 @@ async function run(cmd: string | undefined, rest: string[]): Promise<string | un
       return ops.setAbout(ctx, pos[0], {
         description: str(opts.description), notes: str(opts.next ?? opts.notes), status: str(opts.status),
         released: opts['not-released'] ? false : str(opts.released),
+      });
+    }
+    case 'settings': {
+      const { pos, opts } = flags(rest, ['name', 'live-url', 'open-port', 'no-open-port']);
+      if (opts['open-port'] && opts['no-open-port']) fail('--open-port and --no-open-port together: pick one');
+      if (!Object.keys(opts).length) return ops.settings(ctx, pos[0]);
+      return ops.setSettings(ctx, pos[0], {
+        name: str(opts.name), liveUrl: str(opts['live-url']),
+        openPort: opts['open-port'] ? true : opts['no-open-port'] ? false : undefined,
       });
     }
     case 'ask': {
@@ -95,7 +105,8 @@ async function run(cmd: string | undefined, rest: string[]): Promise<string | un
       return ops.output(ctx, pos[0], opts.lines ? Number(opts.lines) : undefined);
     }
     default: {
-      const usage = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).slice(0, 20).map((l) => l.slice(3)).join('\n');
+      const lines = readFileSync(new URL(import.meta.url), 'utf8').split('\n');
+      const usage = lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.slice(3)).join('\n');
       console.log(usage);
       process.exit(cmd ? 2 : 0);
     }

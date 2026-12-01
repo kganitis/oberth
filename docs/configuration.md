@@ -6,9 +6,9 @@ Oberth reads one file, `config.json`, from its state folder when the service sta
 ~/Library/Application Support/oberth/config.json
 ```
 
-Every field is optional, and a missing file means every default, so a fresh clone runs as is. Changes to `projects`, `exclude`, `browser` and `editor` apply as soon as the file is saved, and open dashboard pages reload to show them. The other fields decide which parts run and where they listen, so they wait for a restart (`launchctl kickstart -k gui/$UID/local.oberth`, or stop and start `npm start`); until then the dashboard's banner says which ones changed. A file saved while it isn't valid JSON changes nothing: Oberth keeps the last good settings and the banner says so.
+Every field is optional, and a missing file means every default, so a fresh clone runs as is. Changes to `projects`, `exclude`, `browser` and `editor` apply as soon as the file is saved, and open dashboard pages reload to show them. The other fields decide which parts run and where they listen, so they wait for a restart (`launchctl kickstart -k gui/$UID/local.oberth`, or stop and start `npm start`); until then the dashboard's banner says which ones changed. A file saved while it isn't valid JSON changes nothing: Oberth keeps the last good settings and the banner says so. A field with a wrong value is reported where the service writes its messages (`~/Library/Logs/oberth/service.log` for the installed service, the terminal for `npm start`) and in a banner on the dashboard, and left at its default; the rest of the file still applies.
 
-A project's `name`, `liveUrl` and `openPort` can also be changed in the dashboard: the drawer's Info tab, Settings, Edit. That writes them into this file and leaves the rest of it as it was. A field with a wrong value is reported where the service writes its messages (`~/Library/Logs/oberth/service.log` for the installed service, the terminal for `npm start`) and in a banner on the dashboard, and left at its default; the rest of the file still applies.
+A project's `name`, `liveUrl` and `openPort` can also be changed in the dashboard (the drawer's Info tab, Settings, Edit), with `oberth settings`, or by an agent with the MCP tool `set_settings`. Each writes them into this file and leaves the rest of it as it was.
 
 `config.example.json` in the repository is a filled-in example to copy from.
 
