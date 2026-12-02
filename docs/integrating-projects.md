@@ -81,7 +81,7 @@ What can break behind a different address, and what to do:
 Kept in Oberth's state, never in the project. Limits: description 200 characters, next 4000, Released "where" 80.
 
 - `description`: one line on what it is.
-- `status`: `active` (being built or worked on now), `paused` (not worked on for now), `shelved` (put aside unfinished until something makes the owner want it again; not coming back soon), `finished` (does what it was built for and works fully; polish and extras may still come and go in its Next), `idea` (not started yet).
+- `status`: `active` (being built or worked on now), `paused` (not worked on for now), `shelved` (unfinished, set aside for a long while), `finished` (does what it was built for and works fully; polish and extras may still come and go in its Next), `idea` (not started yet).
 - `next` (`--next`; stored as `notes`, and `--notes` still works): what the owner plans, what is waiting on them, and why it is paused, in plain sentences. Not a history of the work: git and `recap` have that, so a commit never makes it stale. Change it when the plans change.
 - Released (`--released "PyPI, name 1.2.0"` or `"live at example.com"`): out where anyone can use it. Separate from the status; set it only when the owner says it is released.
 

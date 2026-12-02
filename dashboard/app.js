@@ -37,7 +37,7 @@ const STATUSES = { active: 'Active', paused: 'Paused', shelved: 'Shelved', finis
 const STATUS_MEANS = {
   active: 'being built, or being worked on now',
   paused: 'not working on it for now',
-  shelved: 'put aside, unfinished, until something makes you want it again; not coming back soon',
+  shelved: 'unfinished, set aside for a long while',
   finished: 'does what it was built for and works fully; polish and extras may still come (in its Next)',
   idea: 'not started yet',
   released: 'out where anyone can use it (separate from the status)',
