@@ -135,7 +135,7 @@ details[data-group="hidden"]:not([open]) > summary { border-bottom: none; }
 .outbar input { flex: 1; min-width: 0; height: 28px; border: 1px solid var(--line); border-radius: var(--rs); padding: 0 8px; font: inherit; font-size: 12px; background: var(--card); color: var(--text); }
 #out-n { color: var(--muted); font-size: 11px; white-space: nowrap; }
 #term { flex: 1; margin: 0; overflow: auto; background: #111; color: #cfcfcf; font: 11px/1.55 Menlo, monospace; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-#term .empty { color: #777; }
+#term .empty { color: #8a8a8a; }
 #term mark { background: #6b5a14; color: inherit; border-radius: 2px; }
 .kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 7px 10px; font-size: 12px; margin: 0; padding: 12px 14px; }
 .kv dt { color: var(--muted); }
@@ -144,7 +144,9 @@ details[data-group="hidden"]:not([open]) > summary { border-bottom: none; }
 .kv a { color: var(--blue); }
 
 #banners:empty { display: none; }
-.banner { border: 1px solid var(--banner-line); border-left: 4px solid var(--amber); background: var(--banner); border-radius: var(--rs); padding: 8px 12px; display: flex; align-items: center; gap: 10px; font-size: 12px; margin-top: 12px; }
+.banner { border: 1px solid var(--banner-line); background: var(--banner); border-radius: var(--rs); padding: 8px 12px; display: flex; align-items: center; gap: 10px; font-size: 12px; margin-top: 12px; }
+/* banner() is for errors: red, like every failure; the amber ones (config.json, a server Oberth didn't start) need the person */
+.banner.bad { border-color: var(--red-line); background: var(--red-bg); color: var(--red); }
 .banner .acts { margin-left: auto; display: flex; gap: 4px; }
 #popover { position: fixed; z-index: 10; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.2); text-align: center; font-size: 11px; color: var(--muted); max-width: 240px; }
 #popover svg { width: 180px; height: 180px; background: #fff; border-radius: 6px; }
@@ -195,7 +197,7 @@ details[data-group="hidden"]:not([open]) > summary { border-bottom: none; }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--u-bg); color: var(--blue); font-weight: 600; }
 #n-errors:not(:empty) { color: var(--red); }
-#term .group { color: #777; display: block; border-top: 1px solid #2a2a2a; margin: 6px -10px 2px; padding: 4px 10px 0; }
+#term .group { color: #8a8a8a; display: block; border-top: 1px solid #2a2a2a; margin: 6px -10px 2px; padding: 4px 10px 0; }
 #term .group:first-child { border-top: none; margin-top: 0; }
 .pane.scroll { overflow: auto; display: block; }
 .sec { padding: 14px 16px; border-bottom: 1px solid var(--line); }
@@ -204,7 +206,7 @@ details[data-group="hidden"]:not([open]) > summary { border-bottom: none; }
 .note { color: var(--muted); font-size: 12px; }
 .file { display: flex; gap: 8px; font: 11px Menlo, monospace; padding: 2px 0; align-items: baseline; }
 .file .st { width: 12px; flex: none; color: var(--warm); font-weight: 700; }
-.file .st.A, .file .st.\? { color: var(--green); } .file .st.D { color: var(--red); }
+.file .st.A, .file .st.\? { color: var(--green-text); } .file .st.D { color: var(--red); }
 .commit { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 8px; font-size: 12px; padding: 3px 0; align-items: baseline; }
 .commit code { font: 10.5px Menlo, monospace; color: var(--muted); }
 .commit.up code, .commit.up .w { color: var(--text); }
@@ -214,7 +216,7 @@ details[data-group="hidden"]:not([open]) > summary { border-bottom: none; }
 .script:first-of-type { border-top: none; }
 .script code { font: 11.5px Menlo, monospace; overflow: hidden; text-overflow: ellipsis; }
 .script .res { font-size: 11px; color: var(--muted); text-align: right; }
-.script .res.passed, .script .mk.passed { color: var(--green); }
+.script .res.passed, .script .mk.passed { color: var(--green-text); }
 .script .res.failed, .script .mk.failed { color: var(--red); }
 .script .mk { text-align: center; color: var(--muted); }
 .script .link { grid-column: 2; justify-self: start; }
@@ -223,6 +225,8 @@ details[data-group="hidden"]:not([open]) > summary { border-bottom: none; }
 .link:hover { color: var(--text); }
 .spin { width: 11px; height: 11px; border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%; display: inline-block; animation: rot .8s linear infinite; }
 @keyframes rot { to { transform: rotate(360deg); } }
+/* work in progress pulses or spins; with reduced motion it holds still and stays visible */
+@media (prefers-reduced-motion: reduce) { .dot.busy, .chip.c.work, .ib.claude .pip.work, .spin { animation: none; } h2.fold .caret { transition: none; } }
 
 /* stage 3: Claude app session */
 .chip.c { color: var(--claude); background: var(--claude-bg); display: inline-flex; gap: 3px; align-items: center; }
@@ -256,7 +260,7 @@ kbd { font: 10.5px -apple-system, system-ui, sans-serif; border: 1px solid var(-
 .ib.live { position: relative; }
 .ib.live .pip { position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--card); }
 .pip.up { background: var(--green); } .pip.down { background: var(--red); }
-.kv .up { color: var(--green); } .kv .down { color: var(--red); }
+.kv .up { color: var(--green-text); } .kv .down { color: var(--red); }
 .veil { position: fixed; inset: 0; background: rgba(20,20,30,.28); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 0; z-index: 20; }
 .pal { width: 600px; max-width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 20px 60px rgba(0,0,0,.3); overflow: hidden; }
 .pal input { width: 100%; border: none; border-bottom: 1px solid var(--line); padding: 14px 16px; font: inherit; font-size: 15px; outline: none; background: var(--card); color: var(--text); }
@@ -406,7 +410,7 @@ body:not(.v-agenda) #ag-calm { display: none !important; }
 .lbday .v { min-height: 14px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lbday .d { font-size: 11px; color: var(--muted); }
 .lbday.today .d { color: var(--text); font-weight: 600; }
-.lbday.later .d { color: var(--line); }
+.lbday.later .d { color: var(--quiet); }
 .lbday .tip { display: none; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); z-index: 2; width: max-content; max-width: 220px; padding: 5px 8px; font-size: 11px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 8px rgb(0 0 0 / .12); pointer-events: none; }
 .lbday:first-child .tip { left: 0; transform: none; }
 .lbday:last-child .tip { left: auto; right: 0; transform: none; }
@@ -527,4 +531,4 @@ summary.lbline:hover { background: var(--hover); }
 .pideas .note { margin-left: auto; font-size: 11px; }
 .iadd { display: flex; gap: 6px; }
 .iadd input { flex: 1; min-width: 0; }
-@media (max-width: 700px) { .icapture .r1 { flex-wrap: wrap; } .icapture select { max-width: none; flex: 1; } .iacts { opacity: 1; grid-row: auto; grid-column: 2; } .isheet .two { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .icapture .r1 { flex-wrap: wrap; } .icapture input { flex-basis: 100%; } .icapture select { max-width: none; flex: 1; } .iacts { opacity: 1; grid-row: auto; grid-column: 2; } .isheet .two { grid-template-columns: 1fr; } }

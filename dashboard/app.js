@@ -109,14 +109,14 @@ async function post(path, body = {}, id) {
 
 function banner(msg) {
   const b = document.createElement('div');
-  b.className = 'banner'; b.textContent = msg;
+  b.className = 'banner bad'; b.textContent = msg;
   $('#banners').prepend(b); setTimeout(() => b.remove(), 8000);
 }
 // what config.json got wrong, said once on the page until it is fixed (each field fell back to its default)
 if (SETUP.problems?.length) {
   const b = document.createElement('div');
   b.className = 'banner';
-  b.innerHTML = `<span><b>config.json:</b> ${SETUP.problems.map(esc).join(' · ')}</span>`;
+  b.innerHTML = `<span><b>config.json:</b> ${SETUP.problems.map(esc).join('; ')}</span>`;
   $('#banners').append(b);
 }
 
@@ -141,7 +141,8 @@ const timeHtml = (ms, cap) => `<span title="${esc(exactTime(ms))}">${esc(cap ? c
 // small numbers in words, so a count reads as part of a sentence rather than a bare number next to a label
 const say = (n) => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][n] ?? String(n);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const upFor = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'less than a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+// how long something has run, in words: "2 hours 38 minutes"
+const upFor = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'less than a minute' : m < 60 ? plural(m, 'minute') : `${plural(Math.floor(m / 60), 'hour')}${m % 60 ? ` ${plural(m % 60, 'minute')}` : ''}`; };
 
 // Pre-flight (preflight.ts): what would make a launch fail, said before it does. Grey: nothing has failed yet.
 // Out-of-date dependencies get an install first, like missing ones, with the project's package manager.
@@ -215,7 +216,7 @@ const claudeTip = (p) => (p.assistant ? `Open “${p.assistant.title}” in ${AI
 
 // What the owner wrote about the project (About tab): a status chip for anything but active, and the description.
 // Status and Released chips open the status menu (no form) when clicked.
-const CHANGE = ' · click to change';
+const CHANGE = '; click to change';
 const releasedChip = (a, id) => (a?.released ? `<button class="chip rel" data-stmenu="${esc(id)}" title="${esc((a.releasedWhere ? `Released: ${a.releasedWhere}` : STATUS_MEANS.released) + CHANGE)}">Released</button>` : '');
 const stChip = (status, id) => `<button class="chip st ${status}" data-stmenu="${esc(id)}" title="${esc(STATUS_MEANS[status] + CHANGE)}">${STATUSES[status]}</button>`;
 const statusChip = (p) => (p.about?.status && p.about.status !== 'active' ? stChip(p.about.status, p.id) : '') + releasedChip(p.about, p.id);
@@ -1048,7 +1049,7 @@ function commands() {
     add('About', short(p.about?.description ?? '', 44), () => select(p.id, 'about'));
     add('Show output', '', () => select(p.id, 'output'));
     for (const n of p.checks) add(`Run ${n}`, p.scripts?.[n]?.status ?? '', async () => { select(p.id, 'scripts'); await post(`/api/projects/${enc(p.id)}/scripts/${enc(n)}/run`); tick(true); });
-    add('Git', p.git ? [p.git.changed && `${p.git.changed} changed`, p.git.ahead && `${p.git.ahead} unpushed`].filter(Boolean).join(' · ') : 'no git', () => select(p.id, 'git'));
+    add('Git', p.git ? [p.git.changed && `${p.git.changed} changed`, p.git.ahead && `${p.git.ahead} not pushed`].filter(Boolean).join(', ') : 'no git', () => select(p.id, 'git'));
     add('Scripts', '', () => select(p.id, 'scripts'));
     add('Info', '', () => select(p.id, 'info'));
     if (AI?.can.open) add(AI.label, p.assistant ? `open “${short(p.assistant.title, 28)}”` : 'new session', () => doAct(p.id, 'assistant'));
@@ -1085,7 +1086,7 @@ let recallTimer;
 function recallRows() {
   return recall.hits.map((h) => ({
     p: projects.find((x) => x.id === h.projectId), recallProject: h.project, label: h.title, snip: h.snippet,
-    hint: h.at ? `${RECALL_LABEL[h.kind]} · ${new Date(h.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : RECALL_LABEL[h.kind],
+    hint: h.at ? `${RECALL_LABEL[h.kind]}, ${new Date(h.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : RECALL_LABEL[h.kind],
     run: () => (h.kind === 'notes' ? select(h.projectId, 'about') : h.kind === 'ideas' ? showIdea(h.key.slice('ideas:'.length)) : post('/api/recall/open', { key: h.key })),
   }));
 }

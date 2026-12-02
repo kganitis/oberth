@@ -18,7 +18,8 @@ function span(ms) {
   return m < 60 ? `${m} m` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} m`;
 }
 /** Dollars as people say them: $0.42, $12, $1,204. Nothing at all is blank. */
-const usd = (n) => (!n ? '' : n < 1 ? `$${n.toFixed(2)}` : n < 100 ? `$${n.toFixed(n < 10 ? 2 : 1)}` : `$${Math.round(n).toLocaleString('en-GB')}`);
+// cents under $100, so a column of costs lines up and reads as money; whole dollars above
+const usd = (n) => (!n ? '' : n < 100 ? `$${n.toFixed(2)}` : `$${Math.round(n).toLocaleString('en-GB')}`);
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const local = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
 const fmt = (key, o) => local(key).toLocaleDateString('en-GB', o);

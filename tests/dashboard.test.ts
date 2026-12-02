@@ -1,0 +1,78 @@
+// The dashboard's own design rules (AGENTS.md, "Dashboard colours" and "Dashboard wording"), checked in its source.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (f: string) => readFileSync(new URL(`../dashboard/${f}`, import.meta.url), 'utf8');
+const css = read('style.css');
+
+/** the custom properties of the light :root block and of the dark one */
+function tokens(): { light: Record<string, string>; dark: Record<string, string> } {
+  const long = (h: string) => (h.length === 4 ? `#${[...h.slice(1)].map((c) => c + c).join('')}` : h);
+  const grab = (block: string) => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6}|#[0-9a-f]{3})\b/gi)].map((m) => [m[1], long(m[2])]));
+  const light = css.slice(0, css.indexOf('@media (prefers-color-scheme: dark)'));
+  const darkStart = css.indexOf('@media (prefers-color-scheme: dark)');
+  const dark = css.slice(darkStart, css.indexOf('[hidden]', darkStart));
+  return { light: grab(light), dark: { ...grab(light), ...grab(dark) } };
+}
+function lum(hex: string): number {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+test('contrast: the text tokens meet 4.5:1 on the grounds they sit on, in light and dark', () => {
+  const pairs: [string, string][] = [['muted', 'card'], ['muted', 'bg'], ['muted', 'hover'], ['quiet', 'card'], ['chip-text', 'chip'], ['d', 'card'], ['blue', 'u-bg'], ['blue', 'card'],
+    ['warm', 'warm-bg'], ['claude', 'claude-bg'], ['red', 'red-bg'], ['red', 'card'], ['green-text', 'card'], ['icon', 'card']];
+  for (const [mode, t] of Object.entries(tokens())) {
+    for (const [fg, bg] of pairs) {
+      const r = ratio(t[fg], t[bg]);
+      assert.ok(r >= 4.5, `${mode}: --${fg} on --${bg} is ${r.toFixed(2)}:1`);
+    }
+  }
+});
+
+test('contrast: green text uses --green-text (--green is for dots and the lamp), and no text is set in --line', () => {
+  for (const rule of css.match(/[^}]*\{[^}]*\}/g) ?? []) {
+    const [sel, body] = rule.split('{');
+    if (/(^|[;\s])color:\s*var\(--green\)/.test(body)) assert.fail(`text in --green: ${sel.trim()}`);
+    if (/(^|[;\s])color:\s*var\(--line\)/.test(body) && !/disabled/.test(sel)) assert.fail(`text in --line: ${sel.trim()}`);
+  }
+});
+
+test('colours: errors from banner() are red, and banners carry no side stripe', () => {
+  assert.ok(read('app.js').includes("b.className = 'banner bad'"), 'banner() marks its message as a failure');
+  assert.match(css, /\.banner\.bad \{[^}]*var\(--red/);
+  assert.doesNotMatch(css, /\.banner \{[^}]*border-left/);
+});
+
+test('motion: everything that animates without end stops under reduced motion', () => {
+  const reduce = [...css.matchAll(/@media \(prefers-reduced-motion: reduce\) \{(.*)\}\s*$/gm)].map((m) => m[1]).join(' ');
+  for (const sel of ['.dot.busy', '.chip.c.work', '.ib.claude .pip.work', '.spin']) assert.ok(reduce.includes(sel), `${sel} holds still with reduced motion`);
+  const endless = [...css.matchAll(/([^{}]+)\{[^}]*animation:[^;}]*infinite/g)].map((m) => m[1].trim().split('\n').pop()!.trim());
+  for (const sel of endless) assert.ok(reduce.includes(sel), `${sel} animates forever but has no reduced-motion rule`);
+});
+
+test('wording: no facts joined with "·" in the scripts, the tab title aside', () => {
+  for (const f of ['app.js', 'ideas.js', 'logbook.js']) {
+    read(f).split('\n').forEach((line, i) => {
+      if (line.trim().startsWith('//') || line.includes('document.title')) return;
+      assert.ok(!line.includes(' · '), `${f}:${i + 1} joins facts with "·"`);
+    });
+  }
+});
+
+test('wording: costs show cents under $100, so a column of them lines up', () => {
+  const src = read('logbook.js').match(/const usd = .*;/)![0];
+  const usd = new Function(`${src} return usd;`)() as (n: number) => string;
+  assert.deepEqual([0.34, 1.89, 75.5, 99.994, 126.4, 1234].map(usd), ['$0.34', '$1.89', '$75.50', '$99.99', '$126', '$1,234']);
+  assert.equal(usd(0), '');
+});
+
+test('wording: how long something has run reads in words', () => {
+  const js = read('app.js');
+  const src = `${js.match(/const plural = .*;/)![0]}\n${js.match(/const upFor = .*;/)![0]}`;
+  const upFor = new Function('Date', `${src} return upFor;`)({ now: () => 10_000 * 60000 }) as (ms: number) => string;
+  const ago = (min: number) => (10_000 - min) * 60000;
+  assert.deepEqual([0, 1, 38, 60, 61, 158].map((m) => upFor(ago(m))), ['less than a minute', '1 minute', '38 minutes', '1 hour', '1 hour 1 minute', '2 hours 38 minutes']);
+});
