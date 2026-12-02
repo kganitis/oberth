@@ -13,6 +13,7 @@ test('cleanAbout trims, drops empties, and refuses bad input', () => {
   assert.equal(cleanAbout({ released: 'on', releasedWhere: ' PyPI ' }).releasedWhere, 'PyPI');
   assert.equal(cleanAbout({ released: true }).released, true);
   assert.equal(cleanAbout({ releasedWhere: 'PyPI' }).releasedWhere, undefined);
+  assert.equal(cleanAbout({ status: 'shelved' }).status, 'shelved');
   assert.throws(() => cleanAbout({ status: 'dead' }), /status must be one of/);
   assert.throws(() => cleanAbout({ description: 'x'.repeat(201) }), /longer than 200/);
   assert.throws(() => cleanAbout({ notes: 42 }), /notes must be text/);

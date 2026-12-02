@@ -116,7 +116,7 @@ export function tools(ctx: ops.Ctx): Tool[] {
         properties: {
           project,
           description: { type: 'string', description: 'One line on what it is.' },
-          status: { type: 'string', enum: ['active', 'paused', 'finished', 'idea', 'none'], description: 'active: worked on now. paused: not for now. finished: does what it was built for. idea: not started. none clears it.' },
+          status: { type: 'string', enum: ['active', 'paused', 'shelved', 'finished', 'idea', 'none'], description: 'active: worked on now. paused: not for now. shelved: put aside unfinished, not coming back soon. finished: does what it was built for. idea: not started. none clears it.' },
           next: { type: 'string', description: 'What the owner plans next, what is waiting on them, and why it is paused, in plain sentences; not a history of the work, which git and recap already have. Replaces it.' },
           released: { type: ['string', 'boolean'], description: 'Where it is out, such as "PyPI, name 1.2.0" or "live at example.com". false takes the mark away. Only when the owner says it is released.' },
         },

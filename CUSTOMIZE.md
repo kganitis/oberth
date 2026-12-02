@@ -44,7 +44,7 @@ Ask these one or two at a time, in plain words, and write the answers down. Each
 | Which parts do you want? Explain each in a sentence: the Agenda (what waits for you), the Logbook (where the time went), search across projects, Ideas, outside checks for released projects (GitHub and PyPI), stable `.localhost` addresses. Anything they don't mention stays at its default: all on. The backup module is off unless they have a backup script whose log it can read (`docs/configuration.md`). | `modules`, `backup` |
 | Are ports 7777 and 7700 free? (`lsof -nP -iTCP:7777 -sTCP:LISTEN`, same for 7700.) If not, pick a free pair. | `port`, `proxyPort` |
 | Any project whose login redirect is pinned to its own port (OAuth)? | `projects.<id>.openPort` |
-| For each project, a one-line description and a status (active, paused, finished, idea). Offer to draft them from each README and commit history for the person to correct. | About (step 6) |
+| For each project, a one-line description and a status (active, paused, shelved, finished, idea). Offer to draft them from each README and commit history for the person to correct. | About (step 6) |
 
 Leave `self` at its default unless the person will work on Oberth's own code and doesn't want that in their Logbook.
 

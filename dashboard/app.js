@@ -32,11 +32,12 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch { return 
 let selected = store.get('selected'); // id shown in the drawer
 const TABS = ['about', 'output', 'git', 'scripts', 'info'];
 let tab = TABS.includes(store.get('tab')) ? store.get('tab') : 'about';
-const STATUSES = { active: 'Active', paused: 'Paused', finished: 'Finished', idea: 'Idea' };
+const STATUSES = { active: 'Active', paused: 'Paused', shelved: 'Shelved', finished: 'Finished', idea: 'Idea' };
 // What each status means (owner's definitions, 2026-11-03); shown in the edit form and on the filter buttons.
 const STATUS_MEANS = {
   active: 'being built, or being worked on now',
   paused: 'not working on it for now',
+  shelved: 'put aside, unfinished, until something makes you want it again; not coming back soon',
   finished: 'does what it was built for and works fully; polish and extras may still come (in its Next)',
   idea: 'not started yet',
   released: 'out where anyone can use it (separate from the status)',
@@ -51,7 +52,7 @@ const GROUPINGS = {
     groups: { apps: 'Apps', sites: 'Sites', libraries: 'Libraries and tools (no dev server)' } },
   // no status counts as active, as in the status filter
   status: { label: 'Status', of: (p) => p.about?.status ?? 'active',
-    groups: { active: 'Active', paused: 'Paused', finished: 'Finished', idea: 'Ideas' } },
+    groups: { active: 'Active', paused: 'Paused', finished: 'Finished', idea: 'Ideas', shelved: 'Shelved' } },
 };
 // What needs a look: a failed launch, then failing checks or errors, then unpushed, then uncommitted work.
 function attention(p) {
@@ -75,7 +76,7 @@ const folded = new Set((() => { try { return JSON.parse(store.get('folded') ?? '
 const ordered = (list) => [...list].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || SORTS[sortBy].cmp(a, b));
 // Running and Hidden are fixed sections: always most recent first, no pins
 const byRecent = (list) => [...list].sort(SORTS.recent.cmp);
-const FILTER_WORDS = { all: 'Show all projects', active: 'Show active projects', paused: 'Show paused projects', finished: 'Show finished projects', idea: 'Show projects that are still ideas', released: 'Show released projects', todo: 'Show projects with something to do' };
+const FILTER_WORDS = { all: 'Show all projects', active: 'Show active projects', paused: 'Show paused projects', shelved: 'Show shelved projects', finished: 'Show finished projects', idea: 'Show projects that are still ideas', released: 'Show released projects', todo: 'Show projects with something to do' };
 function setFilter(k) {
   statusFilter = k; store.set('sfilter', k);
   if (location.hash) { history.pushState(null, '', '/'); applyView(); }
@@ -682,9 +683,9 @@ async function drawAbout(p) {
   const ir = mod('ideas') ? await fetch(`/api/ideas?project=${enc(p.id)}`, { headers: auth }).catch(() => null) : null;
   const pideas = ir?.ok ? (await ir.json()).forProjects : [];
   if (selected !== p.id || tab !== 'about' || aboutEditing) return;
-  // a paused project gets a "where was I?" card; its route needs the token, as it carries prompts and session titles
+  // a paused or shelved project gets a "where was I?" card; its route needs the token, as it carries prompts and session titles
   let recap;
-  if (a.status === 'paused') {
+  if (a.status === 'paused' || a.status === 'shelved') {
     const rr = await fetch(`/api/projects/${enc(p.id)}/recap`, { headers: auth }).catch(() => null);
     if (rr?.ok) recap = await rr.json();
     if (selected !== p.id || tab !== 'about' || aboutEditing) return;
@@ -1063,7 +1064,7 @@ function commands() {
     const needs = it.level === 'needs';
     out.push({ p: projects.find((x) => x.id === it.projectId), agenda: needs, view: !needs, label: short(it.title, 60), hint: needs ? 'Needs you' : 'Worth a look', run: () => agendaAct(it.key, 'open') });
   }
-  // filter words: typing paused, finished or to do finds the filter that shows them
+  // filter words: typing paused, shelved, finished or to do finds the filter that shows them
   for (const [k, label] of Object.entries(FILTER_WORDS)) out.push({ view: true, label, hint: statusFilter === k ? 'current' : '', run: () => setFilter(k) });
   for (const [k, g] of Object.entries(GROUPINGS)) out.push({ view: true, label: `Group by ${g.label.toLowerCase()}`, hint: groupBy === k ? 'current' : '', run: () => setView(k) });
   for (const [k, o] of Object.entries(SORTS)) out.push({ view: true, label: `Sort by ${o.label.toLowerCase()}`, hint: sortBy === k ? 'current' : o.head, run: () => setView(undefined, k) });
