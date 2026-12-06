@@ -89,7 +89,7 @@ export function outsideItems(projects: OutsideProject[], s: OutsideState, now: n
 export const openable = (url: string, projects: OutsideProject[]): boolean =>
   url.startsWith('https://github.com/') || projects.some((p) => p.liveUrl === url);
 
-// ---------- what a project's About tab shows ----------
+// ---------- what a project's Overview tab shows ----------
 
 /** repo, pypi and liveUrl are where each row links: the repo on GitHub, the package's PyPI page, the site */
 export interface OutsideFacts { repo?: string; pypi?: string; liveUrl?: string; stars?: number; forks?: number; openFromOthers?: number; waiting?: number; downloads?: { week: number; month: number }; site?: { ok: boolean; status?: number; error?: string; checkedAt: number; downSince?: number }; checkedAt?: number }

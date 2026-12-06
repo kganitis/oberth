@@ -53,7 +53,7 @@ export interface AgendaProject { id: string; name: string; dir: string; hidden?:
 export interface AgendaInputs {
   /** the folders projects are found in: a session there counts though it is in no project */
   roots: string[];
-  /** whether there is an assistant to open an ask's project in; without one an ask opens the About tab */
+  /** whether there is an assistant to open an ask's project in; without one an ask opens the Overview tab */
   assistant?: boolean;
   projects: AgendaProject[];
   sessions: ClaudeSession[];

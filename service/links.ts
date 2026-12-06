@@ -1,6 +1,6 @@
-// Where a project lives outside this Mac: its repository, its live site, its package. The About tab lists every link
+// Where a project lives outside this Mac: its repository, its live site, its package. The Overview tab lists every link
 // a source finds. To add one (npm, crates.io, a docs site, a status page) add a LinkSource here; CUSTOMIZE.md has the
-// recipe. Sources run when the About tab opens, so one that asks the network should cache, as pypiVersion does.
+// recipe. Sources run when the Overview tab opens, so one that asks the network should cache, as pypiVersion does.
 import { forgeName, liveUrl, repoUrl } from './live.ts';
 import { pypiVersion, pyprojectName } from './facts.ts';
 import type { Defaults, Project } from './types.ts';

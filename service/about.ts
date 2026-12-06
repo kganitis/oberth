@@ -4,7 +4,7 @@ import { join } from 'node:path';
 /** What the owner writes about a project: kept in Oberth's state dir, never in the project's folder. */
 export const STATUSES = ['active', 'paused', 'shelved', 'finished', 'idea'] as const;
 export type ProjectStatus = (typeof STATUSES)[number];
-/** description: one line, in the About tab, on hovering the name and in the menu tooltip */
+/** description: one line, in the Overview tab, on hovering the name and in the menu tooltip */
 /** released: out where anyone can use it (owner's call, separate from status); releasedWhere: e.g. "PyPI, simkit" */
 export interface About { description?: string; status?: ProjectStatus; released?: boolean; releasedWhere?: string; notes?: string; updatedAt?: number }
 

@@ -32,13 +32,13 @@ export interface Launcher {
   detect(dir: string, pkg: any): { kind: Kind; starter: Starter } | null;
   /** The steps to run in a mode; null when that mode isn't available (most servers have no phone mode). */
   plan(p: Project, b: PlanBase): RunPlan | null;
-  /** How the Info tab names the command when it isn't running. */
+  /** How the Settings tab names the command when it isn't running. */
   describe(p: Project): string;
   /** The program the last step runs, which the pre-flight check looks for on the PATH. */
   program(p: Project): string | undefined;
   /** The command line the port it asks for may be read from (--port 3000, PORT=3000). */
   commandLine?(p: Project): string;
-  /** A technology to show in the About tab's stack, beyond what the manifest names. */
+  /** A technology to show in the Overview tab's stack, beyond what the manifest names. */
   stack?: string;
 }
 

@@ -52,7 +52,7 @@ Then, with what you learned, go through the person's project folders with them o
 
 ## 4. Write config.json
 
-Write the config into the trial state folder first, `.trial/config.json` in this repository, with the trial ports 7795 and 7805 (any free pair works). It moves to its real place at install. `docs/configuration.md` describes every field; `config.example.json` is a filled-in example. A project's `name`, `liveUrl` and `openPort` don't need to be written here by hand: once Oberth runs, `node scripts/oberth.ts settings <id> --name … --live-url … --open-port` (or the drawer's Info tab) sets them in this file. In paths, `~` means the person's home folder; absolute paths work too. A minimal one:
+Write the config into the trial state folder first, `.trial/config.json` in this repository, with the trial ports 7795 and 7805 (any free pair works). It moves to its real place at install. `docs/configuration.md` describes every field; `config.example.json` is a filled-in example. A project's `name`, `liveUrl` and `openPort` don't need to be written here by hand: once Oberth runs, `node scripts/oberth.ts settings <id> --name … --live-url … --open-port` (or the drawer's Settings tab) sets them in this file. In paths, `~` means the person's home folder; absolute paths work too. A minimal one:
 
 ```json
 {
@@ -174,8 +174,8 @@ The menu bar shows the assistant's own logo only for Claude; others get a generi
 
 Files: `service/live.ts` (`FORGES`), `service/links.ts` (`LINK_SOURCES`), and the dashboard's copy of the forge names (`FORGE_NAMES` in `dashboard/app.js`).
 
-- **A forge** where a repository's page is `https://<host>/<owner>/<repo>` (a company GitLab, Gitea, Forgejo): add the host to `FORGES` and to `FORGE_NAMES`. The repository button, its link in the menu bar and the About tab follow.
-- **Another kind of link** (npm, crates.io, a docs site, a status page): add a `LinkSource` to `LINK_SOURCES`. `find(project, defaults)` gets the project and `config.json`'s `projects` map (its `defaults[project.id]` entry is that project's name, live URL and so on) and returns `{ label, url }` or nothing. Decide from files when you can (a `package.json` without `"private": true` is a reasonable sign of an npm package); a source that asks the network must cache its answer, as `pypiVersion` in `facts.ts` does once a day. Sources run when the About tab opens. Add a test in `tests/links.test.ts`.
+- **A forge** where a repository's page is `https://<host>/<owner>/<repo>` (a company GitLab, Gitea, Forgejo): add the host to `FORGES` and to `FORGE_NAMES`. The repository button, its link in the menu bar and the Overview tab follow.
+- **Another kind of link** (npm, crates.io, a docs site, a status page): add a `LinkSource` to `LINK_SOURCES`. `find(project, defaults)` gets the project and `config.json`'s `projects` map (its `defaults[project.id]` entry is that project's name, live URL and so on) and returns `{ label, url }` or nothing. Decide from files when you can (a `package.json` without `"private": true` is a reasonable sign of an npm package); a source that asks the network must cache its answer, as `pypiVersion` in `facts.ts` does once a day. Sources run when the Overview tab opens. Add a test in `tests/links.test.ts`.
 
 To check: `GET /api/projects` gives each project's `repoUrl` (a forge in `FORGES` decides it, through `forgeUrl`), and `GET /api/projects/<id>/about` lists every link under `facts.links`.
 
@@ -183,7 +183,7 @@ Live sites need no code: a `CNAME` file, a GitHub Pages remote, `liveUrl` in `.o
 
 ### E. The outside checks
 
-File: `service/outside.ts`. This module watches released projects: GitHub (through `gh`), PyPI downloads and live sites. To add one (npm downloads, a GitLab project's issues), follow PyPI's path through the file: a fetch function like `readPypi`, a due time in `EVERY`, a step in `Outside.checkAll` that stores the result in `OutsideState`, a row in `factsOf` for the About tab, and, if it should reach the Agenda, an item in `outsideItems`. URLs the Agenda may open must pass `openable`. Tests are in `tests/outside.test.ts`, with fake fetchers.
+File: `service/outside.ts`. This module watches released projects: GitHub (through `gh`), PyPI downloads and live sites. To add one (npm downloads, a GitLab project's issues), follow PyPI's path through the file: a fetch function like `readPypi`, a due time in `EVERY`, a step in `Outside.checkAll` that stores the result in `OutsideState`, a row in `factsOf` for the Overview tab, and, if it should reach the Agenda, an item in `outsideItems`. URLs the Agenda may open must pass `openable`. Tests are in `tests/outside.test.ts`, with fake fetchers.
 
 ### F. Names, ports and labels
 

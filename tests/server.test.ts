@@ -239,6 +239,13 @@ test('the logo is served as SVG without a token', async () => {
   assert.match(r.body, /<svg/);
 });
 
+test('the dashboard\'s font is served as WOFF2 without a token', async () => {
+  const s = setup({ dashboardDir: new URL('../dashboard/', import.meta.url).pathname });
+  const r = await s.call('GET', '/fonts/jost.woff2');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-type'], 'font/woff2');
+});
+
 test('icon is served with no-store', async () => {
   const s = setup();
   const r = await s.call('GET', '/api/icon/app');

@@ -76,3 +76,21 @@ test('wording: how long something has run reads in words', () => {
   const ago = (min: number) => (10_000 - min) * 60000;
   assert.deepEqual([0, 1, 38, 60, 61, 158].map((m) => upFor(ago(m))), ['less than a minute', '1 minute', '38 minutes', '1 hour', '1 hour 1 minute', '2 hours 38 minutes']);
 });
+
+test('type: Jost, for titles only, is bundled and served by Oberth itself, never fetched from a font service', () => {
+  assert.match(css, /@font-face \{ font-family: "Jost"; src: url\("\/fonts\/jost\.woff2"\)/);
+  assert.doesNotMatch(css, /https?:\/\//, 'no stylesheet or font from another host');
+  const font = readFileSync(new URL('../dashboard/fonts/jost.woff2', import.meta.url));
+  assert.equal(font.subarray(0, 4).toString('latin1'), 'wOF2');
+  assert.match(read('fonts/OFL.txt'), /SIL Open Font License/);
+  assert.match(css, /--head: "Jost"/);
+  assert.doesNotMatch(css, /body \{[^}]*Jost/, 'body text stays in the system face, which has Greek');
+});
+
+test('colours: the launch control is blue while it works, green once it serves, red when it failed, grey while it stops', () => {
+  const rule = (sel: string) => { const at = css.indexOf(`\n${sel} {`); return at < 0 ? '' : css.slice(at, css.indexOf('}', at)); };
+  assert.match(rule('.launch.live'), /var\(--green-text\)/);
+  assert.match(rule('.launch.failed'), /var\(--red\)/);
+  assert.match(rule('.launch.stopping'), /var\(--muted\)/);
+  assert.match(css, /\.launch \.sg\.go::after \{[^}]*var\(--blue\)/);
+});

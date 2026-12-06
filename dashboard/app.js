@@ -42,17 +42,34 @@ const STATUS_MEANS = {
   idea: 'not started yet',
   released: 'out where anyone can use it (separate from the status)',
 };
+// Status marks: the O of the logo in five states, always shown beside the status's word
+const MARKS = {
+  idea: '<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="1.6 1.9"/>',
+  active: '<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1.4A4.6 4.6 0 0 1 10.6 6H6z" fill="currentColor"/>',
+  paused: '<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 4v4M7.4 4v4" stroke="currentColor" stroke-width="1.3"/>',
+  shelved: '<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/><path d="M3.4 6h5.2" stroke="currentColor" stroke-width="1.3"/>',
+  finished: '<circle cx="6" cy="6" r="5.3" fill="currentColor"/><path d="M3.8 6.1l1.5 1.5 2.9-3" fill="none" stroke="var(--card)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+const mark = (s) => (MARKS[s] ? `<svg class="mk" viewBox="0 0 12 12" aria-hidden="true">${MARKS[s]}</svg>` : '');
+const CARET = '<svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 const TODO_MEANS = 'something waits for you: an Agenda item (put off with Later too), uncommitted or unpushed work, a failed launch or check';
 let statusFilter = Object.hasOwn(STATUSES, store.get('sfilter') ?? '') || ['released', 'todo'].includes(store.get('sfilter')) ? store.get('sfilter') : 'all';
 let filter = 'all'; // Output tab: 'all' lines or 'errors' only
 
-// Grouping and order of the stopped projects (Running stays on top, Hidden at the bottom), remembered like the filter.
+// Grouping and order of the projects (running ones first in their group, Hidden at the bottom), remembered like the filter.
+const dayStart = (back = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return d.getTime(); };
+const weekStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
 const GROUPINGS = {
   kind: { label: 'Kind', of: (p) => (p.kind === 'site' ? 'sites' : p.kind === 'library' ? 'libraries' : 'apps'),
-    groups: { apps: 'Apps', sites: 'Sites', libraries: 'Libraries and tools (no dev server)' } },
+    groups: { apps: 'Apps', sites: 'Sites', libraries: 'Libraries and tools' }, sub: { libraries: 'no dev server' } },
   // no status counts as active, as in the status filter
   status: { label: 'Status', of: (p) => p.about?.status ?? 'active',
-    groups: { active: 'Active', paused: 'Paused', finished: 'Finished', idea: 'Ideas', shelved: 'Shelved' } },
+    groups: { active: 'Active', paused: 'Paused', finished: 'Finished', idea: 'Ideas', shelved: 'Shelved' },
+    sub: Object.fromEntries(Object.entries(STATUS_MEANS).map(([k, v]) => [k, v.split(';')[0]])) },
+  // by when it was last worked on: the timeline, as a grouping
+  date: { label: 'Date', of: (p) => (p.recency >= dayStart() ? 'today' : p.recency >= dayStart(1) ? 'yesterday' : p.recency >= Math.min(weekStart(), dayStart(1)) ? 'week' : Date.now() - p.recency < 31 * 86_400_000 ? 'month' : 'older'),
+    groups: { today: 'Today', yesterday: 'Yesterday', week: 'This week', month: 'Earlier', older: 'Before' },
+    sub: { week: 'since Monday', month: 'in the last month', older: 'more than a month ago' } },
 };
 // What needs a look: a failed launch, then failing checks or errors, then unpushed, then uncommitted work.
 function attention(p) {
@@ -72,9 +89,10 @@ const SORTS = {
 let groupBy = Object.hasOwn(GROUPINGS, store.get('group') ?? '') ? store.get('group') : 'kind';
 let sortBy = Object.hasOwn(SORTS, store.get('sort') ?? '') ? store.get('sort') : 'recent';
 const folded = new Set((() => { try { return JSON.parse(store.get('folded') ?? '[]'); } catch { return []; } })());
-// pinned projects first within their group, each part in the chosen order
-const ordered = (list) => [...list].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || SORTS[sortBy].cmp(a, b));
-// Running and Hidden are fixed sections: always most recent first, no pins
+// running projects first within their group, then pinned ones, each part in the chosen order
+const busyFirst = (a, b) => (ACTIVE.includes(statusOf(b)) ? 1 : 0) - (ACTIVE.includes(statusOf(a)) ? 1 : 0);
+const ordered = (list) => [...list].sort((a, b) => busyFirst(a, b) || (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || SORTS[sortBy].cmp(a, b));
+// Hidden is a fixed section: always most recent first, no pins
 const byRecent = (list) => [...list].sort(SORTS.recent.cmp);
 const FILTER_WORDS = { all: 'Show all projects', active: 'Show active projects', paused: 'Show paused projects', shelved: 'Show shelved projects', finished: 'Show finished projects', idea: 'Show projects that are still ideas', released: 'Show released projects', todo: 'Show projects with something to do' };
 function setFilter(k) {
@@ -104,7 +122,6 @@ async function post(path, body = {}, id) {
   } catch { if (id) rowError.set(id, "can't reach Oberth service"); else banner("Can't reach Oberth service."); }
   if (id) optimistic.delete(id);
   await refresh();
-  refreshActivity();
 }
 
 function banner(msg) {
@@ -156,29 +173,40 @@ function preflightNote(p) {
   return `<span class="pre" title="${esc(all.map((f) => f.text).join('\n'))}">${esc(capital(all[0].short))}${more}</span>`;
 }
 
-// The pilot lamp lights only while a project runs, and warms up once when it starts (or when the page opens on it).
-const lit = new Map(); // id → until when the lamp's warm-up plays
-function lamp(p) {
-  if (!lit.has(p.id)) lit.set(p.id, Date.now() + 1500);
-  return `<span class="lamp${Date.now() < lit.get(p.id) ? ' warm' : ''}" aria-hidden="true"></span>`;
+// The lamp on a project's icon is the logo's green dot: lit while it runs, popping on once when it starts (or when
+// the page opens on it). Its other looks come from the row's class: a blue ring while starting, red after a failure.
+const lit = new Map(); // id → until when the lamp's pop-in and the address's arrival play
+function lampHtml(p) {
+  const on = statusOf(p) === 'running';
+  if (on && !lit.has(p.id)) lit.set(p.id, Date.now() + 1500);
+  return `<span class="lamp${on && Date.now() < lit.get(p.id) ? ' warm' : ''}" aria-hidden="true"></span>`;
+}
+const pic = (p, size = '') => `<span class="pic ${size}"><img src="${iconSrc(p)}" alt="">${lampHtml(p)}</span>`;
+const firstSentence = (s) => { const m = String(s ?? '').match(/^.+?[.!?](\s|$)/); return (m ? m[0] : s ?? '').trim(); };
+
+// While a project installs or starts, the newest line of its output stands in for its description, so you see what it
+// is doing without opening anything. The lines are fetched incrementally (pollTails) and painted in place (paintTails),
+// so the row's markup, and the launch control's animation, stay as they are.
+const tails = new Map(); // id → { offset, lines, rest }: the newest output lines of a launch, kept after a failure
+const tailLine = (p) => { const t = tails.get(p.id); return t ? (t.rest || t.lines.at(-1) || '') : ''; };
+
+/** The row's second line: what went wrong, what a launch is doing, or the description. */
+function rowLine(p) {
+  const err = rowError.get(p.id);
+  if (err) return `<div class="ds bad">Couldn't do that: ${esc(err)}</div>`;
+  const st = statusOf(p);
+  if (st === 'failed') return `<div class="ds bad">Failed: ${esc(p.error)}<button class="lnk" data-act="output">Show the output</button>${preflightNote(p)}</div>`;
+  if (st === 'installing' || st === 'starting') return `<div class="ds live-line" data-line="${esc(p.id)}"></div>`;
+  if (p.foreign.length) return `<div class="ds">Running outside Oberth at ${esc(new URL(p.foreignUrl).host)}</div>`;
+  if (st === 'running' && p.mode === 'lan') return '<div class="ds">In phone mode, on the local network</div>';
+  const d = p.about?.description;
+  return `<div class="ds"${d ? ` title="${esc(d)}"` : ''}>${d ? esc(d) : '<span class="note">No description yet.</span>'}${preflightNote(p)}</div>`;
 }
 
-// One line under the name, its parts separated by the row's gap rather than dots; a stopped project shows only
-// when it was last worked on, and what would stop a launch.
-function status(p) {
-  const err = rowError.get(p.id);
-  if (err) return `<span>Couldn't do that: ${esc(err)}</span>`;
-  switch (statusOf(p)) {
-    case 'running': return `${lamp(p)}${p.kind === 'window' ? `<span>Window open for ${upFor(p.startedAt)}</span>`
-      : `${p.address && p.mode === 'local' ? `<span title="${esc(`port ${p.port}`)}">${esc(new URL(p.address).host)}</span>` : `<span>Port ${p.port}</span>`}<span>Running for ${upFor(p.startedAt)}</span>`}${p.mode === 'lan' ? '<span>Phone mode</span>' : ''}`;
-    case 'installing': return '<span class="dot busy"></span><span>Installing…</span>';
-    case 'starting': return '<span class="dot busy"></span><span>Starting…</span>';
-    case 'stopping': return '<span class="dot busy"></span><span>Stopping…</span>';
-    case 'failed': return `<span>Failed: ${esc(p.error)}</span>${preflightNote(p)}`;
-    default:
-      if (p.foreign.length) return `<span class="dot foreign"></span><span>Running outside Oberth at ${esc(new URL(p.foreignUrl).host)}</span>`;
-      return `${timeHtml(p.recency, true)}${p.needsInstall && p.kind !== 'library' ? `<span>Needs ${pm(p)} install</span>` : ''}${preflightNote(p)}`;
-  }
+/** The row's time column: how long it has run, or when it was last worked on. */
+function whenCell(p) {
+  if (statusOf(p) === 'running' && p.startedAt) return `<span class="when" title="${p.kind === 'window' ? 'Open' : 'Running'} for ${esc(upFor(p.startedAt))}">${p.kind === 'window' ? 'Open' : 'Running'} since ${esc(new Date(p.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }))}</span>`;
+  return `<span class="when">${timeHtml(p.recency, true)}</span>`;
 }
 
 // Git only shows when it needs attention.
@@ -214,25 +242,42 @@ function claudeChip(p) {
 }
 const claudeTip = (p) => (p.assistant ? `Open “${p.assistant.title}” in ${AI?.label}` : `New ${AI?.label} session on this project`);
 
-// What the owner wrote about the project (About tab): a status chip for anything but active, and the description.
+// What the owner wrote about the project (Overview tab): a status chip for anything but active, and the description.
 // Status and Released chips open the status menu (no form) when clicked.
 const CHANGE = '; click to change';
 const releasedChip = (a, id) => (a?.released ? `<button class="chip rel" data-stmenu="${esc(id)}" title="${esc((a.releasedWhere ? `Released: ${a.releasedWhere}` : STATUS_MEANS.released) + CHANGE)}">Released</button>` : '');
-const stChip = (status, id) => `<button class="chip st ${status}" data-stmenu="${esc(id)}" title="${esc(STATUS_MEANS[status] + CHANGE)}">${STATUSES[status]}</button>`;
-const statusChip = (p) => (p.about?.status && p.about.status !== 'active' ? stChip(p.about.status, p.id) : '') + releasedChip(p.about, p.id);
+const stChip = (status, id) => `<button class="chip st ${status}" data-stmenu="${esc(id)}" title="${esc(STATUS_MEANS[status] + CHANGE)}">${mark(status)}${STATUSES[status]}</button>`;
+// on the row, beside the name; the Status grouping says it in its headings instead
+const stMark = (p) => (p.about?.status && STATUSES[p.about.status] ? stChip(p.about.status, p.id) : '');
+// in the drawer, a button that always shows, "No status" included
+const statusBtn = (p) => { const s = p.about?.status; return `<button class="stbtn" data-stmenu="${esc(p.id)}" title="${esc((STATUS_MEANS[s] ?? 'Set a status') + CHANGE)}">${mark(s)}${STATUSES[s] ?? 'No status'}${CARET}</button>`; };
 
-const rowClass = (p) => ({ running: 'live', installing: 'busy', starting: 'busy', stopping: 'busy', failed: 'failed' })[statusOf(p)] ?? (p.foreign.length ? 'foreign' : '');
+const rowClass = (p) => ({ running: 'live', installing: 'busy', starting: 'busy', stopping: 'stopping', failed: 'failed' })[statusOf(p)] ?? (p.foreign.length ? 'foreign' : '');
 
-/** The one labelled button (or pair): what the row is for in its current state. */
-function mainButtons(p) {
+/**
+ * The launch control: one control that goes through every state in place. Launch (or Install and launch), then
+ * Installing and Starting in blue with a bar along its foot (one segment per step) and ✕ to stop, then the address and
+ * Stop in green, or Failed and Retry in red, or Stopping in grey. compact: the port instead of the address.
+ */
+const wasInstalling = new Set(); // projects whose launch began with an install, so Starting shows the install as done
+function ctl(p, compact = false) {
   const st = statusOf(p);
-  if (st === 'running') return `${p.kind !== 'window' && p.mode === 'local' ? '<button class="btn go" data-act="open">Open</button>' : ''}<button class="btn stop" data-act="stop">Stop</button>`;
-  if (st === 'starting' || st === 'installing') return `<button class="btn" disabled>${st === 'installing' ? 'Installing…' : 'Starting…'}</button><button class="btn stop" data-act="stop">Stop</button>`;
-  if (st === 'stopping') return '<button class="btn" disabled>Stopping…</button>';
-  if (p.foreign.length) return p.kind === 'window' ? '' : '<button class="btn ghost" data-act="open">Open</button>';
-  if (st === 'failed') return '<button class="btn ghost" data-act="launch">Retry</button>';
+  if (st === 'installing') wasInstalling.add(p.id); else if (st !== 'starting') wasInstalling.delete(p.id);
+  if (st === 'running') {
+    const warm = Date.now() < (lit.get(p.id) ?? 0) ? ' warm' : '';
+    const label = p.kind === 'window' ? '<span class="lab">Window open</span>' : p.mode === 'lan' ? '<span class="lab">Phone mode</span>'
+      : `<button class="addr" data-act="open" title="Open in the browser">${esc(compact || !p.address ? `:${p.port}` : new URL(p.address).host)}</button>`;
+    return `<span class="launch live${warm}">${label}<button class="stop" data-act="stop" title="Stop it">Stop</button></span>`;
+  }
+  if (st === 'installing' || st === 'starting') {
+    const segs = !wasInstalling.has(p.id) ? '<span class="sg go"></span>' : st === 'installing' ? '<span class="sg go"></span><span class="sg"></span>' : '<span class="sg done"></span><span class="sg go"></span>';
+    return `<span class="launch working"><span class="lab">${st === 'installing' ? 'Installing…' : 'Starting…'}</span><button class="stop" data-act="stop" title="Stop launching">✕</button><span class="bars" aria-hidden="true">${segs}</span></span>`;
+  }
+  if (st === 'stopping') return '<span class="launch stopping"><span class="lab">Stopping…</span></span>';
+  if (p.foreign.length) return p.kind === 'window' ? '' : '<button class="launch" data-act="open">Open</button>';
+  if (st === 'failed') return '<span class="launch failed"><span class="lab">Failed</span><button class="stop" data-act="launch" title="Launch it again">Retry</button></span>';
   if (p.kind === 'library') return '';
-  return `<button class="btn ghost" data-act="launch">${installs(p) ? 'Install + Launch' : 'Launch'}</button>`;
+  return `<button class="launch" data-act="launch">${installs(p) ? 'Install and launch' : 'Launch'}</button>`;
 }
 
 // Live site check (the service asks at most every 10 minutes, only while this page is open).
@@ -250,8 +295,8 @@ function iconButtons(p) {
     slot(p.liveUrl && `<a class="ib live" href="${esc(p.liveUrl)}" target="_blank" rel="noopener" title="${esc(liveTip(p))}">${GLOBE}${p.liveStatus ? `<span class="pip ${p.liveStatus.ok ? 'up' : 'down'}"></span>` : ''}</a>`),
     slot(p.repoUrl && `<a class="ib" href="${esc(p.repoUrl)}" target="_blank" rel="noopener" title="${esc(forge(p.repoUrl))}: ${esc(p.repoUrl)}">${repoIcon(p.repoUrl)}</a>`),
     slot(p.phone && `<button class="ib" data-act="phone" title="Open on phone (restarts it on the local network)">${PHONE}</button>`),
-    // dimmed: no session yet (a click starts one); orange dot: has one; pulsing dot: the assistant is working in it
-    slot(AI?.can.open && `<button class="ib claude${p.assistant ? '' : ' none'}" data-act="assistant" title="${esc(claudeTip(p))}">${AI_ICON}${p.assistant ? `<span class="pip${p.assistant.working ? ' work' : ''}"></span>` : ''}</button>`),
+    // grey: no session yet (a click starts one); in colour: it has one; a pulsing blue dot: the assistant is working in it
+    slot(AI?.can.open && `<button class="ib claude${p.assistant ? '' : ' none'}" data-act="assistant" title="${esc(claudeTip(p))}">${AI_ICON}${p.assistant?.working ? '<span class="pip work"></span>' : ''}</button>`),
     `<button class="ib" data-act="editor" title="Open in ${esc(EDITOR)}">${CODE}</button>`,
     `<button class="ib" data-act="finder" title="Show in Finder">${FOLDER}</button>`,
     `<button class="ib pin${p.pinned ? ' on' : ''}" data-act="${p.pinned ? 'unpin' : 'pin'}" title="${p.pinned ? 'Unpin' : 'Pin to the top of its group'}">${PIN(p.pinned)}</button>`,
@@ -273,11 +318,16 @@ function conflictBox(p) {
   return `<div class="fix"><span>Port ${c.port} is held by ${who}.</span>${fix}</div>`;
 }
 
+// beside the name: whether it needs you, its status (unless the grouping says it), Released, and what needs a look
+function nameExtras(p) {
+  return `${agenda.needs.some((it) => it.projectId === p.id) ? '<span class="needdot" title="Needs you"></span>' : ''}${groupBy !== 'status' ? stMark(p) : ''}${releasedChip(p.about, p.id)}${errChip(p)}${checkChip(p)}${claudeChip(p)}${gitChips(p.git)}${p.needsInstall && p.kind !== 'library' && !ACTIVE.includes(statusOf(p)) ? `<span class="chip">Needs ${pm(p)} install</span>` : ''}`;
+}
+
 function row(p) {
   return `<div class="row ${rowClass(p)}${p.id === selected ? ' sel' : ''}" data-id="${esc(p.id)}">
-    <img src="${iconSrc(p)}" alt="">
-    <div class="who"><h3 title="${esc(p.about?.description ?? '')}">${esc(p.name)}${agenda.needs.some((it) => it.projectId === p.id) ? '<span class="needdot" title="Needs you"></span>' : ''}</h3><div class="meta${statusOf(p) === 'failed' || rowError.has(p.id) ? ' failed' : ''}">${status(p)}${statusChip(p)}${errChip(p)}${checkChip(p)}${claudeChip(p)}${gitChips(p.git)}</div>${conflictBox(p)}</div>
-    ${iconButtons(p)}<div class="main">${mainButtons(p)}</div></div>`;
+    ${pic(p)}
+    <div class="who"><h3><span class="nm">${esc(p.name)}</span>${nameExtras(p)}</h3>${rowLine(p)}${conflictBox(p)}</div>
+    ${iconButtons(p)}${whenCell(p)}<div class="main">${ctl(p, true)}</div></div>`;
 }
 
 // Beside the title only what went wrong; what runs is in the Running now section.
@@ -380,14 +430,14 @@ function render() {
   const running = [], hidden = [];
   const grouping = GROUPINGS[groupBy];
   const groups = Object.fromEntries(Object.keys(grouping.groups).map((k) => [k, []]));
-  // the status filter narrows the stopped lists; running projects always show
+  // the status filter narrows the lists; running projects always show
   const shown = (p) => statusFilter === 'all' || (statusFilter === 'todo' ? toDo(p) : statusFilter === 'released' ? !!p.about?.released : (p.about?.status ?? 'active') === statusFilter);
   for (const p of projects) {
     if (statusOf(p) !== 'running') lit.delete(p.id);
-    if (p.hidden) hidden.push(p);
-    else if (ACTIVE.includes(statusOf(p))) running.push(p);
+    if (p.hidden) { hidden.push(p); continue; }
+    if (ACTIVE.includes(statusOf(p))) running.push(p);
     // a group the grouping doesn't know (a hand-edited status) falls into its first group rather than vanishing
-    else if (shown(p)) (groups[grouping.of(p)] ?? Object.values(groups)[0]).push(p);
+    if (ACTIVE.includes(statusOf(p)) || shown(p)) (groups[grouping.of(p)] ?? Object.values(groups)[0]).push(p);
   }
   // no counts beside the headings; only folded Hidden says how many it holds, in words
   const fill = (sec, list, label) => {
@@ -397,13 +447,12 @@ function render() {
     const html = list.map(row).join('');
     if (sec.dataset.html !== html) { $('.list', sec).innerHTML = html; sec.dataset.html = html; }
   };
-  fill($('[data-group="running"]'), byRecent(running));
-  fill($('[data-group="hidden"]'), byRecent(hidden), (n) => `${capital(say(n))} hidden project${n === 1 ? '' : 's'}`);
+  fill($('[data-group="hidden"]'), byRecent(hidden), (n) => `Show the ${say(n)} hidden project${n === 1 ? '' : 's'}`);
   // one section per group, made once per grouping and kept, so unchanged lists aren't rewritten
   const box = $('#groups');
   if (box.dataset.by !== groupBy) {
     box.dataset.by = groupBy;
-    box.innerHTML = Object.entries(grouping.groups).map(([k, title]) => `<section data-group="${groupBy}:${k}" hidden><h2 class="fold" data-fold="${groupBy}:${k}" tabindex="0" role="button"><span class="caret"></span>${esc(title)}<span class="order"></span></h2><div class="list"></div></section>`).join('');
+    box.innerHTML = Object.entries(grouping.groups).map(([k, title]) => `<section data-group="${groupBy}:${k}" hidden><h2 class="fold" data-fold="${groupBy}:${k}" tabindex="0" role="button"><span class="caret"></span>${groupBy === 'status' ? mark(k) : ''}${esc(title)}<span class="gsub">${esc(grouping.sub?.[k] ?? '')}</span><span class="order"></span></h2><div class="list"></div></section>`).join('');
   }
   for (const [k, list] of Object.entries(groups)) {
     const key = `${groupBy}:${k}`;
@@ -422,7 +471,6 @@ function render() {
   for (const b of document.querySelectorAll('[data-sfilter]')) b.hidden = !statuses && !['all', 'todo'].includes(b.dataset.sfilter);
   $('[data-sfilter="released"]').parentElement.hidden = !statuses;
   for (const b of document.querySelectorAll('[data-sfilter]')) { b.classList.toggle('on', b.dataset.sfilter === statusFilter); b.title = b.dataset.sfilter === 'todo' ? TODO_MEANS : STATUS_MEANS[b.dataset.sfilter] ?? ''; }
-  $('#stop-all').hidden = running.length === 0;
   $('#banners').querySelectorAll('.leftover').forEach((e) => e.remove());
   for (const p of projects) for (const f of p.foreign) {
     const b = document.createElement('div');
@@ -431,8 +479,118 @@ function render() {
       <span class="acts">${p.kind === 'window' ? '' : `<a class="btn" href="${esc(p.foreignUrl)}" target="_blank">Open</a>`}<button class="btn stop" data-foreign="${f.pid}">Stop it</button></span>`;
     $('#banners').append(b);
   }
+  renderResume();
+  renderNow();
   renderDrawer();
+  paintTails();
   if (typeof renderIdeas === 'function') renderIdeas(); // project names and icons in the Ideas view
+}
+
+// ---------- Where you left off: the three projects worked on last, the latest large ----------
+
+const commitCache = new Map(); // id → { at, c }: the newest commit, for its card
+let commitsLoading = false;
+async function loadCommits(ids) {
+  if (commitsLoading) return;
+  commitsLoading = true;
+  for (const id of ids) {
+    const old = commitCache.get(id);
+    if (old && Date.now() - old.at < 60_000) continue;
+    try {
+      const r = await fetch(`/api/projects/${enc(id)}/git`);
+      commitCache.set(id, { at: Date.now(), c: r.ok ? (await r.json())?.commits?.[0] ?? null : old?.c ?? null });
+    } catch { commitCache.set(id, { at: Date.now(), c: old?.c ?? null }); }
+  }
+  commitsLoading = false;
+  renderResume();
+}
+let resumeHtml = '';
+function renderResume() {
+  const sec = $('#resume');
+  const list = projects.filter((p) => !p.hidden).sort(SORTS.recent.cmp).slice(0, 3);
+  // with a project or two the list below says it all
+  sec.hidden = list.length < 3;
+  if (sec.hidden) return;
+  if (list.some((p) => !commitCache.has(p.id) || Date.now() - commitCache.get(p.id).at > 60_000)) loadCommits(list.map((p) => p.id));
+  const last = (p) => commitCache.get(p.id)?.c;
+  const end = (p) => ctl(p) || `<button class="btn quiet" data-act="editor">Open in ${esc(EDITOR)}</button>`;
+  const [p, ...rest] = list;
+  const big = `<article class="rcard big ${rowClass(p)}${p.id === selected ? ' sel' : ''}" data-id="${esc(p.id)}">
+    <div class="rhead">${pic(p, 'xl')}<div style="min-width:0"><div class="nm">${esc(p.name)}</div>${p.about?.description ? `<p>${esc(firstSentence(p.about.description))}</p>` : ''}</div></div>
+    <dl class="said">${last(p) ? `<dt>Last work</dt><dd><span class="msg">${esc(last(p).subject)}</span><br><span class="note">${timeHtml(last(p).time, true)}</span></dd>` : ''}${p.about?.notes ? `<dt>Next</dt><dd>${esc(firstSentence(p.about.notes))}</dd>` : ''}</dl>
+    <div class="rfoot">${stMark(p)}<span class="sp"></span>${end(p)}</div></article>`;
+  const minis = rest.map((q) => `<article class="rcard mini ${rowClass(q)}${q.id === selected ? ' sel' : ''}" data-id="${esc(q.id)}">
+    <div class="rhead">${pic(q, 'lg')}<div style="min-width:0"><div class="nm">${esc(q.name)}</div>${last(q) ? `<div class="msg" title="${esc(last(q).subject)}">${esc(last(q).subject)}</div>` : ''}</div></div>
+    <div class="rfoot">${stMark(q)}<span class="when">${timeHtml(q.recency, true)}</span><span class="sp"></span>${ctl(q, true) || end(q)}</div></article>`).join('');
+  const html = `${big}<div class="rminis">${minis}</div>`;
+  if (html !== resumeHtml) { resumeHtml = html; $('#resume-cards').innerHTML = html; }
+}
+
+// ---------- Now: what is live and what waits for you, beside the list (the Agenda in full is at #agenda) ----------
+
+function nowAgenda(it) {
+  const p = projects.find((x) => x.id === it.projectId);
+  const held = !!it.laterUntil;
+  const needs = it.level === 'needs' && !held;
+  const age = held ? `Back on ${backOn(it.laterUntil)}` : it.since ? capital(ago(it.since)) : '';
+  const acts = held ? '<button class="later" data-ag="back">Bring back</button>'
+    : `${needs && it.fix && AI?.can.openNew ? `<button class="btn" data-ag="fix">Ask ${esc(AI.label)}</button>` : ''}<button class="btn${needs ? ' go' : ''}" data-ag="open">${esc(mainLabel(it, p))}</button>${it.source === 'ask' ? '<button class="later" data-ag="done">Done</button>' : ''}<button class="later" data-ag="later">Later</button>`;
+  return `<div class="nitem" data-agkey="${esc(it.key)}"${p ? ` data-agid="${esc(p.id)}"` : ''}>${p ? pic(p, 'sm') : `<span class="badge">${WARN}</span>`}<div style="min-width:0"><b class="nm">${esc(it.where)}</b><span class="t">${esc(it.title)}</span>${age ? `<span class="age">${esc(age)}</span>` : ''}<div class="acts">${acts}</div></div></div>`;
+}
+function nowRunning(p) {
+  const st = statusOf(p);
+  const sub = { running: p.startedAt ? `For ${upFor(p.startedAt)}` : 'Running', installing: 'Installing', starting: 'Starting', stopping: 'Stopping', failed: 'Failed' }[st] ?? '';
+  return `<div class="nitem nrun ${rowClass(p)}" data-id="${esc(p.id)}">${pic(p, 'sm')}<div style="min-width:0"><b class="nm">${esc(p.name)}</b><span class="sub">${esc(sub)}</span></div>${ctl(p, true)}</div>`;
+}
+let nowHtml = '';
+function renderNow() {
+  const later = agenda.later ?? [];
+  const live = projects.filter((p) => !p.hidden && (ACTIVE.includes(statusOf(p)) || statusOf(p) === 'failed')).sort(busyFirst);
+  const serving = live.filter((p) => statusOf(p) === 'running').length;
+  let h = '';
+  if (agenda.needs.length) h += `<section class="box needs"><h2><span class="needdot"></span>Needs you</h2><div class="nlist">${agenda.needs.map(nowAgenda).join('')}</div></section>`;
+  h += `<section class="box"><h2>Running${serving > 1 ? '<button class="btn stop" id="stop-all">Stop all</button>' : ''}</h2>${live.length ? `<div class="nlist">${live.map(nowRunning).join('')}</div>` : '<p>Nothing is running.</p>'}</section>`;
+  if (agenda.look.length) h += `<section class="box"><h2>Worth a look</h2><div class="nlist">${agenda.look.map(nowAgenda).join('')}</div></section>`;
+  if (later.length) h += `<section class="box"><h2>Coming back</h2><div class="nlist">${later.map(nowAgenda).join('')}</div></section>`;
+  if (h !== nowHtml) { nowHtml = h; $('#now').innerHTML = h; }
+}
+
+// ---------- output tails: the newest lines of a launch, for its row, the Now column and the drawer ----------
+
+let tailBusy = false;
+async function pollTails() {
+  if (tailBusy) return;
+  tailBusy = true;
+  let failedNew = false;
+  try {
+    for (const p of projects) {
+      const st = statusOf(p);
+      const want = st === 'installing' || st === 'starting' || (st === 'failed' && !tails.has(p.id));
+      if (!want) { if (st !== 'failed') tails.delete(p.id); continue; }
+      const t = tails.get(p.id);
+      const r = await fetch(`/api/projects/${enc(p.id)}/log${t ? `?from=${t.offset}` : ''}`, { headers: auth });
+      if (!r.ok) { if (!t) tails.set(p.id, { offset: 0, lines: [], rest: '' }); continue; }
+      const start = Number(r.headers.get('X-Log-From'));
+      const size = Number(r.headers.get('X-Log-Size'));
+      const same = t && start === t.offset; // a new launch rewrites the log from 0: start over
+      const parts = ((same ? t.rest : '') + await r.text()).split('\n');
+      const rest = parts.pop() ?? '';
+      const fresh = ansiLines(parts.join('\n')).map((l) => l.plain.trim()).filter(Boolean);
+      tails.set(p.id, { offset: size, lines: [...(same ? t.lines : []), ...fresh].slice(-8), rest: ansiLines(rest)[0]?.plain.trim() ?? '' });
+      if (st === 'failed') failedNew = true;
+    }
+  } catch { /* service briefly unreachable; the next round retries */ }
+  tailBusy = false;
+  paintTails();
+  if (failedNew && selected) renderDrawer(); // the Failed box shows the last lines
+}
+function paintTails() {
+  for (const el of document.querySelectorAll('[data-line]')) {
+    const p = projects.find((x) => x.id === el.dataset.line);
+    if (!p) continue;
+    const l = tailLine(p) || (statusOf(p) === 'installing' ? `${pm(p)} install` : 'Waiting for its first line of output');
+    if (el.textContent !== l) { el.textContent = l; el.title = l; }
+  }
 }
 
 async function refresh() {
@@ -471,35 +629,71 @@ function renderDrawer() {
   if (!p) return;
   const d = $('#drawer');
   d.dataset.id = p.id;
+  d.className = rowClass(p); // the lamp on the icon follows the launch, as on the row
   if ($('#d-name').textContent !== p.name) { $('#d-name').textContent = p.name; $('#d-icon').src = iconSrc(p); }
+  const lamp = $('#d-icon-btn .lamp');
+  const warm = statusOf(p) === 'running' && Date.now() < (lit.get(p.id) ?? 0);
+  if (lamp.classList.contains('warm') !== warm) lamp.classList.toggle('warm', warm);
+  const desc = p.about?.description ?? '';
+  if ($('#d-desc').textContent !== desc) $('#d-desc').textContent = desc;
   const meta = $('#d-status');
   meta.className = `meta${statusOf(p) === 'failed' || rowError.has(p.id) ? ' failed' : ''}`;
-  const line = status(p) + statusChip(p) + errChip(p) + claudeChip(p) + gitChips(p.git);
+  const kind = { window: 'Window app', site: 'Site', library: 'Library or tool' }[p.kind] ?? 'App';
+  const err = rowError.get(p.id);
+  const line = statusBtn(p) + releasedChip(p.about, p.id) + errChip(p) + checkChip(p) + claudeChip(p) + gitChips(p.git)
+    + (err ? `<span>Couldn't do that: ${esc(err)}</span>` : `<span>${kind}</span><span>Last worked on ${timeHtml(p.recency)}</span>`);
   if (meta.dataset.html !== line) { meta.innerHTML = line; meta.dataset.html = line; }
-  const extra = [
-    p.liveUrl && `<a class="btn" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">${GLOBE} Live</a>`,
-    p.repoUrl && `<a class="btn" href="${esc(p.repoUrl)}" target="_blank" rel="noopener">${repoIcon(p.repoUrl)} ${esc(forge(p.repoUrl))}</a>`,
-    p.phone && `<button class="btn" data-act="phone">${PHONE} Phone</button>`,
-    `<button class="btn" data-act="editor">${CODE} ${esc(EDITOR)}</button>`,
-    `<button class="btn" data-act="finder">${FOLDER} Finder</button>`,
-    `<button class="btn" data-act="${p.pinned ? 'unpin' : 'pin'}">${PIN(p.pinned)} ${p.pinned ? 'Pinned' : 'Pin'}</button>`,
-    AI?.can.open && `<button class="btn" data-act="assistant" title="${esc(claudeTip(p))}">${AI_ICON} ${p.assistant ? esc(short(p.assistant.title, 24)) : `New ${esc(AI.label)} session`}</button>`,
+  // the launch control, then the row's icons with their words, in the same order as on the row
+  const tools = [
+    p.liveUrl && `<a class="btn tool" href="${esc(p.liveUrl)}" target="_blank" rel="noopener" title="${esc(liveTip(p))}">${GLOBE}Live${p.liveStatus ? `<span class="pip ${p.liveStatus.ok ? 'up' : 'down'}"></span>` : ''}</a>`,
+    p.repoUrl && `<a class="btn tool" href="${esc(p.repoUrl)}" target="_blank" rel="noopener">${repoIcon(p.repoUrl)}${esc(forge(p.repoUrl))}</a>`,
+    p.phone && `<button class="btn tool" data-act="phone">${PHONE}Phone</button>`,
+    AI?.can.open && `<button class="btn tool claude${p.assistant ? '' : ' none'}" data-act="assistant" title="${esc(claudeTip(p))}">${AI_ICON}${p.assistant ? esc(short(p.assistant.title, 24)) : `New ${esc(AI.label)} session`}</button>`,
+    `<button class="btn tool" data-act="editor">${CODE}${esc(EDITOR)}</button>`,
+    `<button class="btn tool" data-act="finder">${FOLDER}Finder</button>`,
+    `<button class="btn tool" data-act="${p.pinned ? 'unpin' : 'pin'}">${PIN(p.pinned)}${p.pinned ? 'Pinned' : 'Pin'}</button>`,
   ].filter(Boolean).join('');
-  const acts = mainButtons(p) + extra;
+  const acts = ctl(p) + tools;
   if ($('#d-acts').innerHTML !== acts) $('#d-acts').innerHTML = acts;
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.dataset.tab === tab);
   for (const t of TABS) $(`#p-${t}`).hidden = tab !== t;
-  const errs = ACTIVE.includes(statusOf(p)) ? p.errors : 0;
-  // a red dot on the tab, the number in words on hover
-  $('#n-output').textContent = errs ? '•' : '';
-  $('#n-output').title = errs ? `${capital(plural(errs, 'error'))} since this launch` : '';
-  $('[data-filter="errors"]').title = $('#n-output').title;
+  // a dot on Output: blue while it starts, green while it runs, red for errors or a failed launch (the number in words on hover)
+  const st = statusOf(p);
+  const errs = ACTIVE.includes(st) ? p.errors : 0;
+  const nOut = $('#n-output');
+  const dot = errs || st === 'failed' ? '' : st === 'running' ? 'ok' : ACTIVE.includes(st) ? 'busy' : null;
+  nOut.textContent = dot === null ? '' : '•';
+  nOut.className = `n ${dot ?? ''}`;
+  nOut.title = errs ? `${capital(plural(errs, 'error'))} since this launch` : st === 'failed' ? 'The launch failed' : st === 'running' ? 'Running' : ACTIVE.includes(st) ? 'Starting' : '';
+  $('[data-filter="errors"]').title = errs ? nOut.title : '';
   for (const b of document.querySelectorAll('[data-filter]')) b.classList.toggle('on', b.dataset.filter === filter);
   const runs = Object.values(p.scripts ?? {});
   const nScripts = $('#n-scripts');
   const failed = p.checks.some((n) => p.scripts?.[n]?.status === 'failed');
   nScripts.textContent = runs.some((r) => r.status === 'running') ? '…' : failed ? '✗' : '';
   nScripts.classList.toggle('run', nScripts.textContent === '…');
+  const box = runBox(p);
+  if ($('#d-run').dataset.html !== box) { $('#d-run').innerHTML = box; $('#d-run').dataset.html = box; paintTails(); }
+}
+
+/** The top of Overview: Running with its address, Launching with its steps, or what went wrong. */
+function runBox(p) {
+  const st = statusOf(p);
+  if (st === 'running') {
+    return `<div class="runbox"><h4>Running</h4><dl class="kv">${p.address && p.mode === 'local' && p.kind !== 'window' ? `<dt>Address</dt><dd><a href="${esc(p.address)}" target="_blank" rel="noopener">${esc(new URL(p.address).host)}</a></dd>` : ''}${p.port ? `<dt>This launch</dt><dd><code>127.0.0.1:${p.port}</code></dd>` : ''}${p.startedAt ? `<dt>Up</dt><dd title="${esc(exactTime(p.startedAt))}">For ${upFor(p.startedAt)}</dd>` : ''}${p.mode === 'lan' ? '<dt>Mode</dt><dd>Phone mode, on the local network</dd>' : ''}</dl></div>`;
+  }
+  if (st === 'installing' || st === 'starting') {
+    const steps = [...(wasInstalling.has(p.id) ? [['installing', 'Installing packages', `${pm(p)} install`]] : []),
+      ['starting', p.kind === 'window' ? 'Starting it, and waiting for its window' : 'Starting the dev server, and waiting for its page', p.kind === 'window' ? '' : 'Ready once the page answers']];
+    const at = steps.findIndex(([k]) => k === st);
+    const cls = (i) => (i < at ? 'done' : i === at ? 'now' : '');
+    return `<div class="workbox"><h4>Launching</h4><ol class="steps">${steps.map(([, b, sub], i) => `<li class="${cls(i)}"><span class="ck ${cls(i)}">${i < at ? '✓' : ''}</span><div><b>${esc(b)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div></li>`).join('')}</ol><div class="live-line" data-line="${esc(p.id)}"></div></div>`;
+  }
+  if (st === 'failed') {
+    const lines = tails.get(p.id)?.lines.slice(-4) ?? [];
+    return `<div class="failbox"><h4>It stopped with an error</h4><p>${esc(p.error)}</p>${conflictBox(p)}${lines.length ? `<pre>${lines.map(esc).join('\n')}</pre>` : ''}<div class="acts"><button class="btn" data-act="launch">Retry</button><button class="btn quiet" data-act="output">Show the output</button></div></div>`;
+  }
+  return '';
 }
 
 // Output: the log is fetched incrementally (?from=offset) and kept raw; ANSI colours become spans.
@@ -680,6 +874,9 @@ async function drawAbout(p) {
   const r = await fetch(`/api/projects/${enc(p.id)}/about`);
   if (!r.ok || selected !== p.id || tab !== 'about' || aboutEditing) return;
   const { about: a, facts: f, outside: o } = await r.json();
+  // the newest commits, for Recent work (null: not a git repository)
+  const gr = await fetch(`/api/projects/${enc(p.id)}/git`).catch(() => null);
+  const g = gr?.ok ? await gr.json() : null;
   // its open ideas (ideas.js): token-guarded, as they are the owner's own text
   const ir = mod('ideas') ? await fetch(`/api/ideas?project=${enc(p.id)}`, { headers: auth }).catch(() => null) : null;
   const pideas = ir?.ok ? (await ir.json()).forProjects : [];
@@ -698,7 +895,7 @@ async function drawAbout(p) {
   const kind = { window: 'Window app', site: 'Site', library: 'Library or tool' }[p.kind] ?? 'App';
   const facts = [
     ['Kind', kind],
-    f.stack?.length && ['Stack', f.stack.map((s) => `<span class="chip">${esc(s)}</span>`).join(' ')],
+    f.stack?.length && ['Stack', f.stack.map((s) => `<span class="tag">${esc(s)}</span>`).join('')],
     ['Ships to', f.deploy ? esc(f.deploy) : '<span class="note">Nothing set up</span>'],
     f.startedAt && ['Started', `<span title="${esc(dateOf(f.startedAt))}">${esc(new Date(f.startedAt).toLocaleDateString([], { month: 'long', year: 'numeric' }))}</span>`],
     f.commits && ['Commits', f.commits.toLocaleString()],
@@ -706,18 +903,20 @@ async function drawAbout(p) {
     vis && ['Repository', vis],
     links && ['Links', links],
   ].filter(Boolean);
+  const commits = g?.commits?.slice(0, 5) ?? [];
   const html = `${recap ? recapCard(recap) : ''}<div class="sec about">
-      <div class="about-head">${a.status ? stChip(a.status, p.id) : `<button class="chip none" data-stmenu="${esc(p.id)}" title="Set a status">No status</button>`}${releasedChip(a, p.id)}${a.released && a.releasedWhere ? `<span class="note">${esc(a.releasedWhere)}</span>` : ''}<button class="btn" data-about="edit">Edit</button></div>
-      <p class="about-desc">${a.description ? esc(a.description) : '<span class="note">No description yet.</span>'}</p>
-      ${a.notes ? `<h4>Next</h4><div class="about-notes">${esc(a.notes)}</div>` : ''}
+      <h4>Next<button class="btn quiet" data-about="edit" title="Edit the description, status and Next">Edit</button></h4>
+      ${a.notes ? `<p class="next">${esc(a.notes)}</p>` : '<p class="next empty">Nothing written yet. What comes next, what it waits on, or why it is paused goes here.</p>'}
+      ${a.description ? '' : '<p class="note">No description yet: Edit adds one.</p>'}${a.released && a.releasedWhere ? `<p class="note">Released: ${esc(a.releasedWhere)}</p>` : ''}
     </div>
+    <div class="sec"><h4>Recent work${g ? `<span class="aside">on ${esc(g.branch)}</span>` : ''}</h4>${commits.length ? commits.map((c) => `<div class="commit${c.unpushed ? ' up' : ''}"><code>${esc(c.hash)}</code><span class="t" title="${esc(c.subject)}">${esc(c.subject)}</span><span class="w">${c.unpushed ? 'Not pushed' : timeHtml(c.time, true)}</span></div>`).join('') : `<p class="note">${g ? 'No commits yet.' : 'Not a git repository.'}</p>`}</div>
     <div class="sec"><h4>Ideas</h4>
       ${pideas.length ? `<div class="pideas">${pideas.map((i) => `<button data-ishow="${esc(i.id)}"><span class="ibulb">${typeof BULB === 'string' ? BULB : ''}</span><span>${esc(i.title)}</span><span class="note">${esc(ago(i.updatedAt))}</span></button>`).join('')}</div>` : ''}
       <form class="iadd" data-iproject="${esc(p.id)}" autocomplete="off"><input maxlength="120" placeholder="Add an idea for ${esc(p.name)}…" aria-label="New idea for ${esc(p.name)}"><button class="btn">Add</button></form>
     </div>
     ${o ? outsideCard(o) : ''}
-    <div class="sec"><h4>From the project</h4><dl class="kv" style="padding:0">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
-  if (html !== aboutHtml) { aboutHtml = html; $('#p-about').innerHTML = html; }
+    <div class="sec"><h4>From the project</h4><dl class="kv">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
+  if (html !== aboutHtml) { aboutHtml = html; $('#d-about').innerHTML = html; }
   lastHints = f.hints;
 }
 // Released work seen from outside (outside.ts): GitHub, PyPI and the live site, as the background checks last found them
@@ -753,7 +952,7 @@ function recapCard(r) {
   if (!r.lastWorkAt && !r.prompt && !left?.length) return '';
   const mins = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? '' : m < 60 ? `${m} m` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} m`; };
   const row = (text, note) => `<li><span>${text}</span><span class="note">${esc(note)}</span></li>`;
-  return `<div class="sec recap">
+  return `<div class="recap">
     <h4>Where was I?${AI?.can.openNew ? `<button class="btn" data-act="resume" title="A new ${esc(AI.label)} session with this card and what you want next typed in, ready to send">${AI_ICON} Resume in ${esc(AI.label)}</button>` : ''}</h4>
     ${r.lastWorkAt ? `<p class="recap-when">Last worked on ${timeHtml(r.lastWorkAt)}${lastDone(r) ? `: ${esc(lastDone(r))}` : ''}</p>` : ''}
     ${r.prompt ? `<blockquote title="What you last asked ${esc(AI?.label ?? 'the assistant')} here">${esc(r.prompt.text)}</blockquote>` : ''}
@@ -772,7 +971,7 @@ function hintText(h) {
 function editAbout(p) {
   aboutEditing = true; aboutHtml = '';
   const a = p.about ?? {};
-  $('#p-about').innerHTML = `<form class="sec about-form" id="about-form">
+  $('#d-about').innerHTML = `<form class="sec about-form" id="about-form">
       <label>Description <span class="note">one line, so you remember what it is</span><input name="description" maxlength="200" value="${esc(a.description ?? '')}"></label>
       <label>Status <select name="status"><option value="">No status</option>${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}"${a.status === k ? ' selected' : ''}>${v}: ${STATUS_MEANS[k]}</option>`).join('')}</select></label>
       <div class="rel-row"><label class="check"><input type="checkbox" name="released"${a.released ? ' checked' : ''}> Released <span class="note">anyone can use it</span></label>
@@ -807,7 +1006,7 @@ async function drawInfo(p) {
     AI?.can.states && [AI.label, p.assistant ? `${esc(p.assistant.title)}: ${p.assistant.working ? '<b>working now</b>' : `idle, last active ${ago(p.assistant.at)}`}${p.assistant.others ? `, and ${plural(p.assistant.others, 'more session')}` : ''}` : `No ${esc(AI.label)} session`],
     ['Log', `<code>${esc(i.logPath)}</code>`],
   ].filter(Boolean);
-  $('#p-info').innerHTML = `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${settingsCard(p, i)}`;
+  $('#p-info').innerHTML = `${settingsCard(p, i)}<div class="sec"><h4>How it runs</h4><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }
 // What config.json says for this project, kept by Oberth and changed here or in the file; the rest of the file is the
 // person's to edit (docs/configuration.md)
@@ -819,7 +1018,7 @@ function settingsCard(p, i) {
     ['Live site', s.liveUrl ? `<a href="${esc(s.liveUrl)}" target="_blank" rel="noopener">${esc(s.liveUrl)}</a>` : i.liveUrl ? '<span class="note">Found by Oberth</span>' : '<span class="note">None</span>'],
     servesPage(p) && ['Opens at', s.openPort ? 'Its own port' : '<span class="note">Its stable address</span>'],
   ].filter(Boolean);
-  return `<div class="sec pset"><h4>Settings${s.editable ? '<button class="btn" data-pset="edit">Edit</button>' : ''}</h4><dl class="kv" style="padding:0">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
+  return `<div class="sec pset"><h4>Settings${s.editable ? '<button class="btn quiet" data-pset="edit">Edit</button>' : ''}</h4><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }
 function editSettings(p) {
   if (!p) return;
@@ -864,9 +1063,9 @@ function openStatusMenu(id, anchor) {
   const a = p.about ?? {};
   const menu = $('#stmenu');
   menu.dataset.id = id;
-  menu.innerHTML = Object.entries(STATUSES).map(([k, v]) => `<button role="menuitemradio" aria-checked="${a.status === k}" data-stpick="${k}" title="${esc(STATUS_MEANS[k])}"><span class="mark">${a.status === k ? '✓' : ''}</span><span class="chip st ${k}">${v}</span><span class="means">${esc(STATUS_MEANS[k].split(';')[0])}</span></button>`).join('')
-    + `<button role="menuitemradio" aria-checked="${!a.status}" data-stpick=""><span class="mark">${a.status ? '' : '✓'}</span><span class="note">No status</span></button>`
-    + `<hr><button role="menuitemcheckbox" aria-checked="${!!a.released}" data-stpick="released"><span class="mark">${a.released ? '✓' : ''}</span><span class="chip rel">Released</span><span class="means">anyone can use it</span></button>`;
+  menu.innerHTML = Object.entries(STATUSES).map(([k, v]) => `<button role="menuitemradio" aria-checked="${a.status === k}" data-stpick="${k}" title="${esc(STATUS_MEANS[k])}"><span class="mark">${a.status === k ? '✓' : ''}</span>${mark(k)}<span>${v}</span><span class="means">${esc(STATUS_MEANS[k].split(';')[0])}</span></button>`).join('')
+    + `<button role="menuitemradio" aria-checked="${!a.status}" data-stpick=""><span class="mark">${a.status ? '' : '✓'}</span><span></span><span class="note">No status</span><span></span></button>`
+    + `<hr><button role="menuitemcheckbox" aria-checked="${!!a.released}" data-stpick="released"><span class="mark">${a.released ? '✓' : ''}</span><span></span><span class="rel">Released</span><span class="means">anyone can use it</span></button>`;
   menu.hidden = false;
   const r = anchor.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
@@ -930,7 +1129,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-act],[data-foreign],[data-close],[data-tab],[data-filter],[data-sact],[data-about],[data-pset],[data-sfilter],#stop-all,#d-close,#out-copy,#out-clear');
+  const el = e.target.closest('[data-act],[data-foreign],[data-close],[data-tab],[data-filter],[data-sact],[data-about],[data-pset],[data-sfilter],[data-step],#stop-all,#d-close,#out-copy,#out-clear');
   const st = e.target.closest('[data-stmenu],[data-stpick]');
   if (st?.dataset.stmenu) { const m = $('#stmenu'); if (!m.hidden && m.dataset.id === st.dataset.stmenu) return closeStatusMenu(); return openStatusMenu(st.dataset.stmenu, st); }
   if (st && st.dataset.stpick !== undefined) {
@@ -947,14 +1146,15 @@ document.addEventListener('click', async (e) => {
     if (!e.target.closest('#popover') && !$('#popover').dataset.opening) $('#popover').hidden = true;
     // a click on a row (outside its buttons) selects it
     const ag = e.target.closest('[data-ag]');
-    if (ag) return agendaAct(ag.closest('.arow').dataset.agkey, ag.dataset.ag);
-    const arow = e.target.closest('.arow[data-agid]');
+    if (ag) return agendaAct(ag.closest('[data-agkey]').dataset.agkey, ag.dataset.ag);
+    const arow = e.target.closest('[data-agid]');
     if (arow && !e.target.closest('a')) return select(arow.dataset.agid);
-    const rowEl = e.target.closest('.row');
+    const rowEl = e.target.closest('.row[data-id], .rcard[data-id], .nrun[data-id]');
     if (rowEl && !e.target.closest('a')) select(rowEl.dataset.id === selected ? null : rowEl.dataset.id);
     return;
   }
   if (el.id === 'd-close') return select(null);
+  if (el.dataset.step) return step(Number(el.dataset.step));
   if (el.id === 'stop-all') return post('/api/stop-all');
   if (el.id === 'out-copy') return navigator.clipboard.writeText([...$('#term').childNodes].map((n) => n.textContent).join(''));
   if (el.id === 'out-clear') { log.clearedAt = log.offset; return drawLog(projects.find((x) => x.id === selected)); }
@@ -1006,30 +1206,21 @@ function doAct(id, act, anchor) {
       return done;
     }
     case 'checks': return select(id, 'scripts');
+    case 'output': return select(id, 'output');
     case 'errors': filter = 'errors'; drawnErrors = ''; return select(id, 'output');
     case 'phone': now('starting'); post(`${base}/launch`, { mode: 'lan' }, id); return showPhone(p, anchor ?? $('#kbar'));
   }
 }
 
-// ---------- activity strip: today's launches, failures, script results and commits ----------
-
-const ACT_TAB = { failed: 'output', crashed: 'output', launch: 'output', ready: 'output', stopped: 'output', script: 'scripts', commit: 'git' };
-let activityHtml = '';
-async function refreshActivity() {
-  let events = [];
-  try { const r = await fetch('/api/activity'); if (r.ok) events = await r.json(); } catch { return; }
-  const names = new Map(projects.map((p) => [p.id, p]));
-  const html = events.filter((e) => names.has(e.id) && !names.get(e.id).hidden).slice(0, 25).map((e) => {
-    const p = names.get(e.id);
-    const cls = e.ok === false ? 'bad' : e.ok ? 'ok' : '';
-    // commit text is "<hash> <subject>"; git's short hash grows past 7 characters in bigger repos
-    const sp = e.text.indexOf(' ');
-    const text = e.kind === 'commit' && sp > 0 ? `<span class="hash">${esc(e.text.slice(0, sp))}</span> ${esc(short(e.text.slice(sp + 1), 48))}` : esc(short(e.text, 60));
-    return `<button class="ev ${cls}" data-ev="${esc(e.id)}" data-ev-tab="${ACT_TAB[e.kind] ?? 'output'}" title="${esc(`${p.name}: ${e.text}`)}"><img src="${iconSrc(p)}" alt=""><time>${clock(e.at).slice(0, 5)}</time><b>${esc(p.name)}</b> ${text}</button>`;
-  }).join('');
-  if (html !== activityHtml) { activityHtml = html; $('#activity').innerHTML = html; }
-  $('#activity').hidden = !html;
+/** The drawer's ↑ and ↓: the previous or next project in the list as it shows, without closing the drawer. */
+function step(n) {
+  const ids = [...document.querySelectorAll('#groups .row, details[data-group="hidden"] .row')].filter((r) => r.offsetParent).map((r) => r.dataset.id);
+  if (!ids.length) return;
+  const i = ids.indexOf(selected);
+  select(ids[i < 0 ? 0 : (i + n + ids.length) % ids.length]);
+  document.querySelector(`.row[data-id="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest' });
 }
+
 
 // ---------- ⌘K palette: every project action, by typing a few letters of the project and the action ----------
 
@@ -1046,12 +1237,12 @@ function commands() {
     else if (st !== 'stopping' && p.kind !== 'library') add(st === 'failed' ? 'Retry' : 'Launch', installs(p) ? `runs ${pm(p)} install first` : (p.preflight?.[0]?.short ?? ''), () => doAct(p.id, 'launch'));
     if (p.conflict && p.conflict.holder.kind !== 'other' && st === 'failed') add('Stop it and retry', `frees :${p.conflict.port}`, () => doAct(p.id, 'free-port'));
     if (p.errors && ACTIVE.includes(st)) add('Show errors', `${p.errors}`, () => doAct(p.id, 'errors'));
-    add('About', short(p.about?.description ?? '', 44), () => select(p.id, 'about'));
+    add('Overview', short(p.about?.description ?? '', 44), () => select(p.id, 'about'));
     add('Show output', '', () => select(p.id, 'output'));
     for (const n of p.checks) add(`Run ${n}`, p.scripts?.[n]?.status ?? '', async () => { select(p.id, 'scripts'); await post(`/api/projects/${enc(p.id)}/scripts/${enc(n)}/run`); tick(true); });
     add('Git', p.git ? [p.git.changed && `${p.git.changed} changed`, p.git.ahead && `${p.git.ahead} not pushed`].filter(Boolean).join(', ') : 'no git', () => select(p.id, 'git'));
     add('Scripts', '', () => select(p.id, 'scripts'));
-    add('Info', '', () => select(p.id, 'info'));
+    add('Settings', 'how it runs, its name and live site', () => select(p.id, 'info'));
     if (AI?.can.open) add(AI.label, p.assistant ? `open “${short(p.assistant.title, 28)}”` : 'new session', () => doAct(p.id, 'assistant'));
     add(EDITOR, '', () => doAct(p.id, 'editor'));
     add('Finder', '', () => doAct(p.id, 'finder'));
@@ -1173,10 +1364,6 @@ $('#veil').addEventListener('click', (e) => {
   const li = e.target.closest('[data-pal]');
   if (li) runPalette(Number(li.dataset.pal)); else if (e.target === $('#veil')) closePalette();
 });
-$('#activity').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-ev]');
-  if (b) select(b.dataset.ev, b.dataset.evTab);
-});
 
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'pset-form') return;
@@ -1220,6 +1407,8 @@ $('#out-q').addEventListener('input', () => { const p = projects.find((x) => x.i
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return $('#veil').hidden ? openPalette() : closePalette(); }
   if (e.key === '/' && $('#veil').hidden && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) { e.preventDefault(); return openPalette(); }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && selected && !e.metaKey && !e.altKey && $('#veil').hidden && $('#stmenu').hidden && !$('#iconview').open
+    && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '')) { e.preventDefault(); return step(e.key === 'ArrowDown' ? 1 : -1); }
   if (e.key !== 'Escape') return;
   if ($('#iconview').open) return; // the dialog closes itself; the drawer stays
   if (!$('#stmenu').hidden) return closeStatusMenu();
@@ -1238,7 +1427,6 @@ if (params.has('p')) {
   history.replaceState(null, '', '/');
 }
 refresh().then(() => {
-  refreshActivity(); // needs the project list for names and icons
   refreshAgenda();
   if (!selected) return;
   const f = filter;
@@ -1257,6 +1445,6 @@ async function checkUi() {
 }
 setInterval(checkUi, 5000);
 setInterval(refresh, 2000);
-setInterval(refreshActivity, 5000);
+setInterval(pollTails, 700);
 setInterval(refreshAgenda, 5000);
 setInterval(tick, 700);

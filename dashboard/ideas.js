@@ -116,7 +116,7 @@ function renderIdeas(force = false) {
   $('#ideas-sum').innerHTML = ''; // the sections say what there is; no row of counts beside the title
   const html = [
     isection('New projects', 'no folder yet', ideas.newProjects.map((i) => ideaRow(i, 'open')), 'None yet: type one above.'),
-    isection('For existing projects', 'to do later in a project', ideas.forProjects.map((i) => ideaRow(i, 'open')), 'None yet: pick a project next to the box above, or add one from a project’s About tab.'),
+    isection('For existing projects', 'to do later in a project', ideas.forProjects.map((i) => ideaRow(i, 'open')), 'None yet: pick a project next to the box above, or add one from a project’s Overview tab.'),
     ideas.started.length ? isection('Started', 'projects with status Idea', ideas.started.map(startedRow), '') : '',
     ifold('ideas:done', 'Done', ideas.done.map((i) => ideaRow(i, 'done'))),
     ifold('ideas:dropped', 'Dropped', ideas.dropped.map((i) => ideaRow(i, 'dropped'))),
@@ -137,7 +137,7 @@ function fillFor() {
   sel.value = opts.some(([v]) => v === keep) ? keep : '';
 }
 
-/** Opens the Ideas view with one idea open (from the palette, a search hit or a project's About tab). */
+/** Opens the Ideas view with one idea open (from the palette, a search hit or a project's Overview tab). */
 function showIdea(id) {
   openIdea = id; store.set('idea', id);
   if (!inIdeas()) location.hash = 'ideas'; else renderIdeas(true);
@@ -264,7 +264,7 @@ document.addEventListener('submit', async (e) => {
     return refreshIdeas();
   }
   if (e.target.matches('.iadd')) {
-    // "Add an idea" in a project's About tab
+    // "Add an idea" in a project's Overview tab
     e.preventDefault();
     const input = e.target.querySelector('input');
     if (!input.value.trim()) return input.focus();

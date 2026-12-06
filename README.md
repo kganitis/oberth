@@ -25,7 +25,7 @@ Everything except the launcher can be turned off, and the assistant features wor
 
 <table>
 <tr>
-<td><img src="docs/screenshots/drawer.png" alt="A project's drawer open beside the project list, on its About tab"></td>
+<td><img src="docs/screenshots/drawer.png" alt="A project's drawer open beside the project list, on its Overview tab"></td>
 <td><img src="docs/screenshots/logbook.png" alt="The Logbook: this week's commits and launches by day and by project"></td>
 </tr>
 </table>

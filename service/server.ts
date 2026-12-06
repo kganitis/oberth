@@ -83,7 +83,7 @@ export interface AppDeps {
   /** whether the stable-address proxy (proxy.ts) is listening, and on which port; absent means it isn't */
   proxyUp?: () => boolean;
   proxyPort?: number;
-  /** released work seen from outside (outside.ts): facts for the About tab, and which stored links may open */
+  /** released work seen from outside (outside.ts): facts for the Overview tab, and which stored links may open */
   outside?: { facts(id: string): unknown; openable(url: string): boolean };
 }
 
@@ -99,7 +99,7 @@ function tail(file: string, bytes = 16_384): string {
   } catch { return ''; }
 }
 
-const STATIC: Record<string, string> = { '/app.js': 'text/javascript', '/ideas.js': 'text/javascript', '/logbook.js': 'text/javascript', '/style.css': 'text/css', '/logo.svg': 'image/svg+xml', '/emblem.svg': 'image/svg+xml' };
+const STATIC: Record<string, string> = { '/app.js': 'text/javascript', '/ideas.js': 'text/javascript', '/logbook.js': 'text/javascript', '/style.css': 'text/css', '/logo.svg': 'image/svg+xml', '/emblem.svg': 'image/svg+xml', '/fonts/jost.woff2': 'font/woff2' };
 /** The pages' files: when any of them changes on disk, or the setup changes, open pages reload themselves (uiVersion). */
 const UI_FILES = ['index.html', 'logbook.html', 'about.html', 'sidebar.html', ...Object.keys(STATIC).map((p) => p.slice(1))];
 const portOf = (url?: string): number | undefined => (url ? Number(new URL(url).port) || undefined : undefined);
@@ -606,7 +606,7 @@ export function createApp(deps: AppDeps) {
           return json(res, { needsInstall: p.needsInstall, packageManager: pmOf(p), pinned: pinned.map((name) => ({ name, result: results[name] })), other: other.map((name) => ({ name, result: results[name] })) });
         }
         if (parts[3] === 'about') {
-          // the drawer's About tab: what the owner wrote, plus facts read from the project (and GitHub, once a day)
+          // the drawer's Overview tab: what the owner wrote, plus facts read from the project (and GitHub, once a day)
           const [live, repo, history, rec] = await Promise.all([liveUrl(p, deps.defaults), repoUrl(p.dir), historyOf(p.dir), recency(p, loadSettings(deps.stateDir).lastLaunched[p.id])]);
           const d = depsOf(p.dir);
           const [visibility, pypi, links] = await Promise.all([visibilityOf(repo), pypiVersion(p.dir), projectLinks(p, deps.defaults)]);
@@ -762,7 +762,7 @@ export function createApp(deps: AppDeps) {
           effects.openAssistant(p.dir); return json(res, { ok: true });
         case 'resume': {
           if (!assistant?.openNew) throw noAssistant();
-          // a new session with the "where was I?" card typed in: the same recap the About tab shows, plus the notes
+          // a new session with the "where was I?" card typed in: the same recap the Overview tab shows, plus the notes
           const [git, facts] = await Promise.all([gitDetail(p.dir), gitFacts(p.dir)]);
           const recap = buildRecap(deps.activity?.workOf(p.id) ?? [], git, facts, assistant.lastPrompt?.(p.dir));
           effects.openNewSession(p.dir, resumeBrief(p.name, loadAbout(deps.stateDir)[p.id]?.notes, recap));

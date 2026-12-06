@@ -68,7 +68,7 @@ Before creating it, tell the owner. In a repo that is or may become public, keep
 While Oberth runs, every project with a page answers at `http://<name>.localhost:7700/` as well as on its dev server's own port, through a proxy in the Oberth service (on this Mac only; the port is `proxyPort` in `config.json`). `launch` and `show` give both. Oberth opens the stable address in the browser, and Hugo's links and live reload use it. Vite's hot reload works through it too.
 
 What can break behind a different address, and what to do:
-- **A login redirect pinned to a port** (an OAuth `redirect_uri` such as `http://127.0.0.1:5173/callback`): the login starts on one address and returns to another, so it fails. Run `oberth settings --open-port` (the `set_settings` tool with `openPort: true`, or "Open on its own port" in the drawer's Info tab, Settings), and Oberth opens it on its own port instead.
+- **A login redirect pinned to a port** (an OAuth `redirect_uri` such as `http://127.0.0.1:5173/callback`): the login starts on one address and returns to another, so it fails. Run `oberth settings --open-port` (the `set_settings` tool with `openPort: true`, or "Open on its own port" in the drawer's Settings tab), and Oberth opens it on its own port instead.
 - **A server that rejects the `Host` header**: add the stable name to its allowed hosts (Vite allows `.localhost` names by default).
 - **Absolute links built from a fixed `localhost:<port>`** still work, they just leave the stable address.
 

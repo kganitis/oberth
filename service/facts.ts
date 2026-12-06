@@ -123,7 +123,7 @@ export function pyprojectName(dir: string): string | undefined {
 
 /**
  * The latest version on PyPI of the project's Python package, or undefined when it isn't published (or PyPI
- * can't be reached). A hint for the Released mark; asked at most once a day per package, only from the About tab.
+ * can't be reached). A hint for the Released mark; asked at most once a day per package, only from the Overview tab.
  */
 export async function pypiVersion(dir: string, fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
   const name = pyprojectName(dir);
