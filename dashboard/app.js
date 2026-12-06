@@ -1624,6 +1624,7 @@ function showWhatsNew() {
 
 let pageHtml = '';
 function renderPageView() {
+  if (!loaded && view !== 'settings') return; // nothing to say before the list has come in
   const html = view === 'sessions' ? sessionsHtml() : view === 'world' ? worldHtml() : view === 'settings' ? settingsHtml() : null;
   if (html === null || html === pageHtml) return;
   pageHtml = html;
@@ -1638,7 +1639,7 @@ function sessionsHtml() {
   const sec = (title, sub, rows, calm) => `<div class="lsheet"><h2>${title}${sub ? `<span class="gsub">${sub}</span>` : ''}</h2>${rows.length ? rows.join('') : `<p class="calm">${calm}</p>`}</div>`;
   return sec('Waiting for your answer', '', waiting.map((it) => { const p = projects.find((x) => x.id === it.projectId); return p ? srow(p, esc(it.title), it.since ? timeHtml(it.since, true) : '', `<button class="btn go" data-ag="open">Answer</button>`, ` data-agkey="${esc(it.key)}"`) : ''; }).filter(Boolean), 'No session is waiting for you.')
     + sec('Working now', '', working.map((p) => srow(p, `<span class="pulse"></span>${esc(p.assistant.title)}`, timeHtml(p.assistant.at, true), open)), `${esc(AI?.label ?? 'The assistant')} isn't working in any project right now.`)
-    + sec('Recent', 'the newest session of each project', mine.map((p) => srow(p, `<code>${esc(p.assistant.title)}</code>${p.assistant.others ? `, and ${plural(p.assistant.others, 'more session')}` : ''}`, timeHtml(p.assistant.at, true), `${open}${AI?.can.openNew ? '<button class="btn quiet" data-act="resume">Resume with a recap</button>' : ''}`)), 'No project has a session yet. Start one from a project\'s row or drawer.');
+    + sec('Recent', 'the newest session of each project', mine.map((p) => srow(p, `<code>${esc(p.assistant.title)}</code>${p.assistant.others ? `, and ${say(p.assistant.others)} more session${p.assistant.others === 1 ? '' : 's'}` : ''}`, timeHtml(p.assistant.at, true), `${open}${AI?.can.openNew ? '<button class="btn quiet" data-act="resume">Resume with a recap</button>' : ''}`)), 'No project has a session yet. Start one from a project\'s row or drawer.');
 }
 const worldFacts = new Map(); // id → { at, a }: the Overview's facts, for the cards
 let worldLoading = false;
