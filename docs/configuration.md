@@ -24,7 +24,7 @@ A project's `name`, `liveUrl` and `openPort` can also be changed in the dashboar
 | `assistant` | `"claude"` | `"claude"` for Claude Code through the Claude desktop app, or `"none"`. Add others in `service/assistant.ts`. |
 | `modules` | all on but `backup` | Turn parts of Oberth off: `agenda`, `logbook`, `recall`, `ideas`, `outside`, `proxy`, `backup`. |
 | `backup` | `{ "log": "~/Library/Logs/backup.log" }` | The log the `backup` module reads (see below). |
-| `self` | `true` | Whether work on Oberth itself counts in the Logbook, search and Ideas. |
+| `self` | `true` | Whether Oberth itself counts: listed as a project when its folder lies in a root (Launch runs the demo on port 7790), and its work in the Logbook, search and Ideas. |
 | `port` | `7777` | The dashboard and API, on `127.0.0.1` only. |
 | `proxyPort` | `7700` | The stable addresses, `http://<name>.localhost:<proxyPort>/`. |
 

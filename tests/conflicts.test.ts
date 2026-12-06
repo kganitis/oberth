@@ -21,6 +21,13 @@ test('portInUse reads the ways dev servers report a taken port', () => {
 
 const proj = (id: string, dir: string): Project => ({ id, relPath: id, dir, name: id.toUpperCase(), kind: 'app', starter: { type: 'npm-dev', devScript: 'vite' }, scripts: {}, needsInstall: false });
 
+test('findHolder: Oberth\'s own process is never a leftover of its own folder', () => {
+  const projects = [proj('oberth', '/Dev/oberth')];
+  const ls = [{ pid: 7, pgid: 7, port: 7777, cwd: '/Dev/oberth' }];
+  assert.deepEqual(findHolder(7777, ls, projects, new Map(), 7), { port: 7777, holder: { kind: 'other', pid: 7, command: 'Oberth', cwd: '/Dev/oberth' } });
+  assert.equal(findHolder(7777, ls, projects, new Map(), 99)!.holder.kind, 'leftover');
+});
+
 test('findHolder: launched project, leftover inside a project, something else, nobody', () => {
   const projects = [proj('a', '/Dev/a'), proj('b', '/Dev/b')];
   const ls = [

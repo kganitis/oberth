@@ -26,7 +26,7 @@ Every Claude Code session has Oberth's MCP server (`oberth`, registered by `scri
 
 ## What Oberth finds by itself
 
-It scans each root in `config.json` two levels deep (so `<root>/x` and `<root>/group/x`, never deeper) and skips hidden folders, the folders `exclude` names, and Oberth's own folder. A folder becomes, in this order (the order of `LAUNCHERS` in `service/launchers.ts`):
+It scans each root in `config.json` two levels deep (so `<root>/x` and `<root>/group/x`, never deeper) and skips hidden folders and the folders `exclude` names. Oberth's own folder is listed too, with Launch running a demo Oberth on port 7790 rather than a second copy of the service. A folder becomes, in this order (the order of `LAUNCHERS` in `service/launchers.ts`):
 
 | Found | Kind | Started with |
 |---|---|---|
@@ -101,7 +101,7 @@ Use `oberth ask` when work can't continue without the owner and the need will ou
 
 When the owner says something is an idea for later ("that's one for later", "put it in Ideas", "idea for my-app: …"), file it with `oberth idea` (or the `idea` tool). Only on their words: an idea you have yourself goes in your reply, not in Ideas.
 
-- For an existing project, pass `--project <id>` (or `--here` for the project you're in; `oberth` for Oberth itself). Without one, it's an idea for a new project, before any folder exists.
+- For an existing project, pass `--project <id>` (or `--here` for the project you're in; `oberth` for Oberth itself, listed or not). Without one, it's an idea for a new project, before any folder exists.
 - The first `--note` is the pitch; links in notes show as links. Limits: title 120 characters, note 4000. The same open title for the same project gets the note instead of a twin, and `oberth idea <id> --note …` adds to one by id.
 - `oberth ideas` lists them with their ids; `oberth search "…" --kind ideas` finds old ones, dropped included, so check before filing.
 - Starting an idea (a new folder with `git init`, its About and an assistant session with the brief, or a new session in the project) is the owner's, in the dashboard. Neither the command line nor the tools can do it.

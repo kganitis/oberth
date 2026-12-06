@@ -223,10 +223,12 @@ export function createApp(deps: AppDeps) {
   // ---------- stable addresses (proxy.ts, docs/architecture.md, "Stable addresses") ----------
 
   const proxyOn = () => deps.proxyUp?.() ?? false;
-  const proxyTable = () => hostTable(deps.projects());
-  /** A project's stable address, while the proxy is up; window apps and libraries serve no page, so they have none. */
+  /** Window apps and libraries serve no page, and a server that answers only its own Host (the demo Oberth) can't be proxied. */
+  const hasAddress = (p: Project): boolean => p.kind !== 'window' && p.starter.type !== 'none' && !launcherOf(p)?.noAddress;
+  const proxyTable = () => hostTable(deps.projects().filter(hasAddress));
+  /** A project's stable address, while the proxy is up. */
   const addressFor = (p: Project, table = proxyTable()): string | undefined =>
-    proxyOn() && p.kind !== 'window' && p.starter.type !== 'none' ? addressOf(table, p.id, deps.proxyPort ?? PROXY_PORT) : undefined;
+    proxyOn() && hasAddress(p) ? addressOf(table, p.id, deps.proxyPort ?? PROXY_PORT) : undefined;
   // leftover servers, from the last listing or looked up again when that is older than 5 s (lsof is slow)
   let foreignCache: { at: number; map: Promise<Map<string, Listener[]>> } | undefined;
   const foreignNow = () => {
@@ -278,7 +280,7 @@ export function createApp(deps: AppDeps) {
       const launched = settings.lastLaunched[p.id];
       const [git, live, repo, updated, history, fUrl] = await Promise.all([gitInfo(p.dir), liveUrl(p, deps.defaults), repoUrl(p.dir), lastChange(p), historyOf(p.dir), fl.length ? foreignUrl(fl) : undefined]);
       return {
-        id: p.id, name: p.name, kind: p.kind, status: st.status, mode: st.mode, url: st.url, port: portOf(st.url),
+        id: p.id, name: p.name, kind: p.kind, ...(p.starter.type === 'oberth-demo' ? { self: true } : {}), status: st.status, mode: st.mode, url: st.url, port: portOf(st.url),
         startedAt: st.startedAt, error: st.error, lanNote: st.lanNote, phone: phoneAvailable(p), liveUrl: live, repoUrl: repo, git,
         recency: recencyOf(launched, updated), updated, lastLaunched: launched, started: history.startedAt,
         hidden: settings.hidden.includes(p.id), pinned: settings.pinned.includes(p.id), needsInstall: p.needsInstall, packageManager: pmOf(p),
@@ -364,7 +366,7 @@ export function createApp(deps: AppDeps) {
       id: p.id, folder: tilde(p.dir), command: active && st.command ? st.command : starterText(p),
       url: st.url, port: portOf(st.url), pgid: active ? st.pid : undefined, startedAt: active ? st.startedAt : undefined,
       memory: active && st.pid ? await (deps.groupRss ?? groupRss)(st.pid) : undefined,
-      node: p.starter.type === 'npm-dev' || p.kind === 'window' ? node : undefined,
+      node: p.starter.type === 'npm-dev' || p.starter.type === 'oberth-demo' || p.kind === 'window' ? node : undefined,
       liveUrl: await liveUrl(p, deps.defaults), logPath: tilde(runner.logPath(p.id)), address: addressFor(p),
       // what config.json says for this project, for the drawer's Settings; editable when saving is wired
       settings: { ...(deps.defaults[p.id] ?? {}), editable: !!deps.saveProjectConfig },
@@ -406,8 +408,12 @@ export function createApp(deps: AppDeps) {
 
   // ---------- Ideas (ideas.ts, docs/architecture.md, "Ideas") ----------
 
-  /** Projects an idea can be filed against: the discovered ones, plus Oberth itself. */
-  const ideaTargets = (): { id: string; name: string; dir: string }[] => [...deps.projects(), ...(deps.self ? [deps.self] : [])];
+  /** Projects an idea can be filed against: the discovered ones, plus Oberth itself when its folder isn't one of them. */
+  const ideaTargets = (): { id: string; name: string; dir: string }[] => {
+    const list = deps.projects();
+    const listed = deps.self && list.some((p) => p.id === deps.self!.id || realDir(p.dir) === realDir(deps.self!.dir));
+    return deps.self && !listed ? [...list, deps.self] : list;
+  };
   const ideaOf = (id: string): Idea => {
     const i = loadIdeas(deps.stateDir).find((x) => x.id === id);
     if (!i) throw new HttpError(404, 'no idea with that id');

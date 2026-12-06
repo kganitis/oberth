@@ -74,9 +74,19 @@ test('excludes: folders left out by name or path, hidden folders and build outpu
   assert.deepEqual(discoverProjects(root, {}, ['private-one', 'private-two', join(root, 'group/secret')]).map((p) => p.id), ['group__shown']);
 });
 
-test('Oberth never lists itself, wherever it was cloned', () => {
+test('Oberth lists itself, wherever it was cloned: Launch runs the demo, and the scripts that would clash are left out', () => {
   const root = join(REPO_DIR, '..');
-  assert.ok(!discoverProjects(root, {}, []).some((p) => realpathSync(p.dir) === realpathSync(REPO_DIR)));
+  const me = discoverProjects(root, {}, [], true).find((p) => realpathSync(p.dir) === realpathSync(REPO_DIR));
+  assert.ok(me);
+  assert.equal(me.kind, 'app');
+  assert.deepEqual(me.starter, { type: 'oberth-demo' });
+  for (const n of ['start', 'install-agent', 'demo']) assert.ok(!(n in me.scripts), n);
+  assert.ok('test' in me.scripts);
+});
+
+test('Oberth leaves itself out when config.json\'s self is off', () => {
+  const root = join(REPO_DIR, '..');
+  assert.ok(!discoverProjects(root, {}, [], false).some((p) => realpathSync(p.dir) === realpathSync(REPO_DIR)));
 });
 
 test('several roots: the first keeps bare ids, others prefix their label; a root inside another is listed once', () => {

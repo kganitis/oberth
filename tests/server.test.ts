@@ -777,6 +777,20 @@ test('stable addresses: the listing and Info carry them while the proxy is up; S
   assert.deepEqual(s.opened, ['http://app.localhost:7700/']);
 });
 
+test("Oberth's own row: marked self, no stable address, its own process never a leftover, one Oberth among idea targets", async () => {
+  const dir = makeTree({ 'a.txt': '' });
+  const me: Project = { id: 'oberth', relPath: 'oberth', dir, name: 'Oberth', kind: 'app', starter: { type: 'oberth-demo' }, scripts: { test: 'x' }, needsInstall: false };
+  const s = setup({ proxy: true, projects: [me], listeners: () => [{ pid: process.pid, pgid: process.pid, port: 7777, cwd: dir }] });
+  const [row] = JSON.parse((await s.call('GET', '/api/projects')).body);
+  assert.equal(row.self, true);
+  assert.equal(row.address, undefined, 'the demo answers only its own Host, so the proxy would get a refusal');
+  assert.deepEqual(row.foreign, [], 'the running service is not a leftover with a Stop');
+  assert.notEqual(row.status, 'running');
+  assert.equal((await s.post('/api/ideas', { title: 'Retrospective', projectId: 'oberth' })).status, 200);
+  const v = JSON.parse((await s.call('GET', '/api/ideas', { 'X-Oberth-Token': TOKEN })).body);
+  assert.deepEqual(v.forProjects.map((i: any) => [i.title, i.projectName, i.projectGone]), [['Retrospective', 'Oberth', false]]);
+});
+
 test('stable addresses: a project whose logins are pinned to its port (openPort) still opens on its own address', async () => {
   const s = setup({ proxy: true, defaults: { app: { openPort: true } } });
   const p = JSON.parse((await s.call('GET', '/api/projects')).body).find((x: any) => x.id === 'app');

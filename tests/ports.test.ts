@@ -35,6 +35,13 @@ test('matchForeign maps cwd to project, drops unrelated and managed', () => {
   assert.equal(m.get('newsreader')![0].pid, 1);
 });
 
+test('matchForeign never counts Oberth\'s own process, though it runs in its own listed folder', () => {
+  const projects = [P('oberth', '/Users/x/Dev/oberth')];
+  const m = matchForeign([L(7, '/Users/x/Dev/oberth'), L(8, '/Users/x/Dev/oberth')], projects, new Set(), 7);
+  assert.deepEqual(m.get('oberth')!.map((l) => l.pid), [8]);
+  assert.equal(matchForeign([L(7, '/Users/x/Dev/oberth')], projects, new Set(), 7).size, 0);
+});
+
 test('existingUrl uses the lowest port', async () => {
   const { existingUrl } = await import('../service/ports.ts');
   assert.equal(existingUrl([L(1, '/a', 1, 5180), L(1, '/a', 1, 8790)]), 'http://localhost:5180/');

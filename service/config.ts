@@ -31,7 +31,7 @@ export interface OberthConfig {
   modules: Record<ModuleName, boolean>;
   /** the backup module's log (written by a backup script of your own) */
   backup: { log: string };
-  /** whether work on Oberth itself counts: its sessions and commits in the Logbook and Recall, and ideas for it */
+  /** whether Oberth itself counts: listed as a project when it lies in a root, its work in the Logbook and Recall, ideas for it */
   self: boolean;
   /** where state, the token and config.json live, and where logs go; not read from the file */
   stateDir: string;
@@ -46,7 +46,7 @@ export interface OberthConfig {
 }
 
 const home = homedir();
-/** This repository: Oberth never lists itself, wherever it was cloned. */
+/** This repository: listed like any project when it lies in a root, with Launch running the demo (discover.ts). */
 export const REPO_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const expand = (p: string, h = home): string => (p === '~' ? h : p.startsWith('~/') ? join(h, p.slice(2)) : p);

@@ -56,6 +56,14 @@ export function packageManagerOf(dir: string, pkg: any): PackageManager {
   return 'npm';
 }
 
+/**
+ * The scripts Oberth's own row offers: start would fight the running service for its port, and install-agent replaces
+ * the service that runs it. Launch runs demo.
+ */
+const SELF_HIDDEN = new Set(['start', 'install-agent', 'demo']);
+const ownScripts = (pkg: any): Record<string, string> =>
+  Object.fromEntries(Object.entries(pkg?.scripts ?? {}).filter(([n]) => !SELF_HIDDEN.has(n))) as Record<string, string>;
+
 const visible = (name: string): boolean => !name.startsWith('.') && !SKIP.has(name);
 
 const realOr = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
@@ -64,11 +72,12 @@ const warnOnce = (msg: string) => { if (!warned.has(msg)) { warned.add(msg); con
 
 /**
  * Every project in the roots, two levels deep: a folder that matches a rule is a project and isn't looked into;
- * one that doesn't is a group, whose folders are tried in turn. Left out: hidden folders, the excluded ones, this
- * repository wherever it was cloned, and a folder that is itself another root (it is listed under that root).
+ * one that doesn't is a group, whose folders are tried in turn. Left out: hidden folders, the excluded ones, and a folder
+ * that is itself another root (it is listed under that root). This repository, wherever it was cloned, is listed
+ * when it lies in a root and config.json's self is on, with Launch running the demo (launchers.ts, oberthDemo).
  * A bare string is one root, as in tests.
  */
-export function discoverProjects(roots: string | Root[], defaults: Defaults, exclude: string[] = config.exclude): Project[] {
+export function discoverProjects(roots: string | Root[], defaults: Defaults, exclude: string[] = config.exclude, listSelf = config.self): Project[] {
   const list: Root[] = typeof roots === 'string' ? [{ path: roots, label: 'dev' }] : roots;
   const otherRoots = new Set(list.map((r) => realOr(r.path)));
   const self = realOr(REPO_DIR);
@@ -77,7 +86,8 @@ export function discoverProjects(roots: string | Root[], defaults: Defaults, exc
     const consider = (relPath: string): boolean => {
       const dir = join(root.path, relPath);
       const pkg = readJson(join(dir, 'package.json'));
-      const c = classify(dir, pkg);
+      const isSelf = realOr(dir) === self;
+      const c: Classified = isSelf ? { kind: 'app', starter: { type: 'oberth-demo' } } : classify(dir, pkg);
       if (c === null) return false;
       if ('ignore' in c) return true;
       const id = projectId(list, root, relPath);
@@ -89,7 +99,7 @@ export function discoverProjects(roots: string | Root[], defaults: Defaults, exc
         name: defaults[id]?.name ?? c.name ?? deriveName(relPath),
         kind: c.kind,
         starter: c.starter,
-        scripts: pkg?.scripts ?? {},
+        scripts: isSelf ? ownScripts(pkg) : pkg?.scripts ?? {},
         // Yarn Plug'n'Play installs without a node_modules
         needsInstall: pkg !== null && !isDir(join(dir, 'node_modules')) && !existsSync(join(dir, '.pnp.cjs')),
         ...(pkg !== null && packageManagerOf(dir, pkg) !== 'npm' ? { packageManager: packageManagerOf(dir, pkg) } : {}),
@@ -103,7 +113,7 @@ export function discoverProjects(roots: string | Root[], defaults: Defaults, exc
       const dir = join(root.path, rel);
       if (excluded(exclude, root, rel, dir)) return true;
       const real = realOr(dir);
-      return real === self || otherRoots.has(real);
+      return real === self ? !listSelf : otherRoots.has(real);
     };
     let tops: string[];
     try { tops = readdirSync(root.path); } catch { continue; } // a root that doesn't exist (yet) lists nothing

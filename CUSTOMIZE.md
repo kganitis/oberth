@@ -46,7 +46,7 @@ Ask these one or two at a time, in plain words, and write the answers down. Each
 | Any project whose login redirect is pinned to its own port (OAuth)? | `projects.<id>.openPort` |
 | For each project, a one-line description and a status (active, paused, shelved, finished, idea). Offer to draft them from each README and commit history for the person to correct. | About (step 6) |
 
-Leave `self` at its default unless the person will work on Oberth's own code and doesn't want that in their Logbook.
+Leave `self` at its default unless the person doesn't want Oberth in its own list or its work in their Logbook. With it on, a clone inside a root shows as a project whose Launch runs the demo.
 
 Then, with what you learned, go through the person's project folders with them once: anything Oberth won't detect gets a launcher (Recipe A) if the stack repeats, or a `.oberth.json` if it is a one-off (`docs/integrating-projects.md`).
 

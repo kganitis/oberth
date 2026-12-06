@@ -19,7 +19,7 @@ There is no build step. Node 22.18 or newer runs the `.ts` files directly throug
 
 ## From a folder to a running server
 
-**Discovery** (`discover.ts`) scans each root two levels deep and returns `Project[]`. It never looks inside a folder that is already a project, and it skips hidden folders, `node_modules`, `dist`, `build`, the excluded folders, Oberth's own folder and any folder that is itself a root. A folder's `.oberth.json` can name it, give it a command, a page URL, a live URL, a stable-address name, or leave it out. Ids are described in `docs/configuration.md`.
+**Discovery** (`discover.ts`) scans each root two levels deep and returns `Project[]`. It never looks inside a folder that is already a project, and it skips hidden folders, `node_modules`, `dist`, `build`, the excluded folders and any folder that is itself a root. Oberth's own folder, when it lies in a root, is listed like any project (unless `config.json`'s `self` is off), but its Launch runs `npm run demo` (the `oberth-demo` launcher, a separate Oberth on port 7790 over made-up projects) and its Scripts tab leaves out `start`, `install-agent` and `demo`, since they would fight or replace the service that is running. A folder's `.oberth.json` can name it, give it a command, a page URL, a live URL, a stable-address name, or leave it out. Ids are described in `docs/configuration.md`.
 
 **Launchers** (`launchers.ts`) decide what a folder is. Discovery tries `LAUNCHERS` in order (a `dev` script in `package.json`, a Hugo site, `serve.py`, `index.html`), and the first whose `detect()` answers wins. A folder no launcher claims but that is its own git repository or has a `package.json` or `pyproject.toml` becomes a `library`: shown everywhere, never launched. A launcher also gives the run plan for a mode (`local`, or `lan` for phone mode), how the Settings tab names its command, which program the pre-flight check looks for, and where a port it asks for can be read.
 
@@ -37,7 +37,7 @@ Each run is a detached process group. `terminate()` sends SIGTERM, waits up to 5
 
 ### Leftover servers and port conflicts
 
-`ports.ts` maps `lsof` listeners to projects by working directory, leaving out Oberth's own process groups. Only listeners that answer `GET /` below 400 count, so debugger ports and raw TCP are ignored. A dev server you started in a terminal shows as "not started by Oberth", and Open goes to it instead of launching a second copy. When a launch fails on a taken port, `conflicts.ts` names the holder, and the dashboard offers to stop it and retry, but only when the holder is a project, never an unrelated process.
+`ports.ts` maps `lsof` listeners to projects by working directory, leaving out the process groups Oberth started and Oberth's own process, which runs in its own listed folder and so is never offered a Stop. Only listeners that answer `GET /` below 400 count, so debugger ports and raw TCP are ignored. A dev server you started in a terminal shows as "not started by Oberth", and Open goes to it instead of launching a second copy. When a launch fails on a taken port, `conflicts.ts` names the holder, and the dashboard offers to stop it and retry, but only when the holder is a project, never an unrelated process.
 
 ### Pre-flight
 
@@ -45,7 +45,7 @@ Each run is a detached process group. `terminate()` sends SIGTERM, waits up to 5
 
 ### Stable addresses
 
-`proxy.ts` gives every project with a page `http://<name>.localhost:7700/`, forwarded to whatever port its dev server took. macOS resolves every `.localhost` name to this Mac, so nothing needs installing. The name comes from the folder (`games/arcade` → `arcade.games`) or `.oberth.json`'s `host`, and colliding names get the whole id instead. The proxy accepts only exactly `<known name>.localhost:<port>` (a DNS-rebinding guard), targets only the run Oberth launched or the project's leftover server, never a port from a request, and passes WebSocket upgrades through, so hot reload works. A stopped project gets a page linking to the dashboard, never a launch, since any web page can load the address.
+`proxy.ts` gives every project with a page `http://<name>.localhost:7700/`, forwarded to whatever port its dev server took. macOS resolves every `.localhost` name to this Mac, so nothing needs installing. The name comes from the folder (`games/arcade` → `arcade.games`) or `.oberth.json`'s `host`, and colliding names get the whole id instead. Oberth's own row has none: the demo it runs answers only its own Host. The proxy accepts only exactly `<known name>.localhost:<port>` (a DNS-rebinding guard), targets only the run Oberth launched or the project's leftover server, never a port from a request, and passes WebSocket upgrades through, so hot reload works. A stopped project gets a page linking to the dashboard, never a launch, since any web page can load the address.
 
 ## What Oberth keeps about your projects
 

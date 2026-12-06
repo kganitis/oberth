@@ -35,9 +35,11 @@ export type Holder =
   | { kind: 'other'; pid: number; command?: string; cwd?: string };
 export interface Conflict { port: number; holder: Holder }
 
-export function findHolder(port: number, listeners: Listener[], projects: Project[], managed: Map<number, string>): Conflict | undefined {
+export function findHolder(port: number, listeners: Listener[], projects: Project[], managed: Map<number, string>, selfPid = process.pid): Conflict | undefined {
   const l = listeners.find((x) => x.port === port);
   if (!l) return undefined;
+  // Oberth itself, though it runs in its own (listed) folder: never offered for stopping
+  if (l.pid === selfPid) return { port, holder: { kind: 'other', pid: l.pid, command: 'Oberth', ...(l.cwd ? { cwd: l.cwd } : {}) } };
   const launchedId = managed.get(l.pgid);
   const launched = launchedId ? projects.find((p) => p.id === launchedId) : undefined;
   if (launched) return { port, holder: { kind: 'launched', projectId: launched.id, name: launched.name, pid: l.pid } };

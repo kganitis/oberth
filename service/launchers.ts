@@ -40,6 +40,8 @@ export interface Launcher {
   commandLine?(p: Project): string;
   /** A technology to show in the Overview tab's stack, beyond what the manifest names. */
   stack?: string;
+  /** Its server answers only its own Host (127.0.0.1 or localhost), so it gets no stable address. */
+  noAddress?: boolean;
 }
 
 const isDir = (p: string): boolean => { try { return statSync(p).isDirectory(); } catch { return false; } };
@@ -126,7 +128,24 @@ export const override: Launcher = {
   commandLine: (p) => (p.starter.argv ?? []).join(' '),
 };
 
+/** Where the demo Oberth serves (scripts/demo.ts, its default port). */
+export const DEMO_URL = 'http://127.0.0.1:7790/';
+
+/**
+ * Oberth's own folder. Never detected: discovery gives it this starter when it meets this repository. Launch runs the
+ * demo, a separate Oberth over made-up projects, never the service that is already running.
+ */
+export const oberthDemo: Launcher = {
+  type: 'oberth-demo',
+  looksFor: "Oberth's own folder",
+  detect: () => null,
+  plan: (p, b) => (b.lan ? null : { ...b.base, localUrl: DEMO_URL, steps: [...b.install, { argv: [pmOf(p), 'run', 'demo'] }] }),
+  describe: (p) => `${pmOf(p)} run demo (a demo Oberth on port 7790)`,
+  program: (p) => pmOf(p),
+  noAddress: true,
+};
+
 /** Tried in this order: a dev script beats a Hugo config, which beats serve.py, which beats a bare index.html. */
-export const LAUNCHERS: Launcher[] = [npmDev, hugo, servePy, staticSite, override];
+export const LAUNCHERS: Launcher[] = [npmDev, hugo, servePy, staticSite, override, oberthDemo];
 
 export const launcherOf = (p: { starter: Starter }): Launcher | undefined => LAUNCHERS.find((l) => l.type === p.starter.type);

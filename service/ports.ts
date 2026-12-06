@@ -58,11 +58,14 @@ export async function listListeners(): Promise<Listener[]> {
   return pairs.map(({ pid, port, command }) => ({ pid, port, cwd: cwds.get(pid) ?? '', pgid: pgids.get(pid) ?? pid, ...(command ? { command } : {}) }));
 }
 
-/** Listeners whose cwd is inside a project and that Oberth didn't start, keyed by project id. */
-export function matchForeign(listeners: Listener[], projects: Project[], managed: Set<number>): Map<string, Listener[]> {
+/**
+ * Listeners whose cwd is inside a project and that Oberth didn't start, keyed by project id. Oberth's own process
+ * (selfPid) never counts: it runs in its own folder, which is listed, and a Stop there would stop the console itself.
+ */
+export function matchForeign(listeners: Listener[], projects: Project[], managed: Set<number>, selfPid = process.pid): Map<string, Listener[]> {
   const m = new Map<string, Listener[]>();
   for (const l of listeners) {
-    if (managed.has(l.pgid) || !l.cwd) continue;
+    if (managed.has(l.pgid) || !l.cwd || l.pid === selfPid) continue;
     const p = projects.find((p) => l.cwd === p.dir || l.cwd.startsWith(p.dir + sep));
     if (p) m.set(p.id, [...(m.get(p.id) ?? []), l]);
   }

@@ -13,10 +13,12 @@ const allIdeas = () => (ideas ? [...ideas.newProjects, ...ideas.forProjects, ...
 
 /** What an idea can be filed against: a discovered project, or Oberth itself. */
 function ideaTarget(id) {
-  if (id === 'oberth') return { id, name: 'Oberth', icon: '/logo.svg', project: false };
   const p = projects.find((x) => x.id === id);
-  return p && { id, name: p.name, icon: iconSrc(p), project: true };
+  if (p) return { id, name: p.name, icon: iconSrc(p), project: true };
+  if (id === 'oberth') return { id, name: 'Oberth', icon: '/logo.svg', project: false };
 }
+/** Oberth as an idea target of its own, only when its folder isn't one of the listed projects. */
+const selfTarget = () => (projects.some((p) => p.self || p.id === 'oberth') ? [] : [['oberth', 'Oberth']]);
 const host = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return u; } };
 /** Escaped text with its links made clickable. */
 const linkify = (t) => esc(t).replace(/https?:\/\/[^\s<]+/g, (m) => {
@@ -71,7 +73,7 @@ function ideaRow(i, kind) {
     ? `<button class="btn ghost" data-iact="start">Start…</button>${i.projectId ? '<button class="btn quiet" data-iact="done">Done</button>' : ''}<button class="btn quiet" data-iact="drop">Drop</button>`
     : kind === 'dropped' ? '<button class="btn quiet" data-iact="restore">Restore</button><button class="btn quiet" data-iact="delete">Delete…</button>'
     : `${t?.project ? '<button class="btn quiet" data-iact="proj">Open project</button>' : ''}<button class="btn quiet" data-iact="restore" title="Back to the open ideas">Reopen</button>`;
-  const targets = [['', 'New project'], ...projects.filter((p) => !p.hidden || p.id === i.projectId).map((p) => [p.id, p.name]).sort((a, b) => a[1].localeCompare(b[1])), ['oberth', 'Oberth']];
+  const targets = [['', 'New project'], ...projects.filter((p) => !p.hidden || p.id === i.projectId).map((p) => [p.id, p.name]).sort((a, b) => a[1].localeCompare(b[1])), ...selfTarget()];
   const thread = open ? `
       <div class="ithread">${i.notes.map((n) => `<div><span class="when">${timeHtml(n.at, true)}<span class="src">from the ${esc(SOURCE[n.source] ?? n.source)}</span></span><p>${linkify(n.text)}</p></div>`).join('') || '<div class="note">No notes yet.</div>'}</div>
       <div class="iaddnote"><textarea data-inote rows="1" maxlength="4000" placeholder="Add a note or a link…"></textarea><button class="btn" data-iact="note">Add note</button>
@@ -129,7 +131,7 @@ function renderIdeas(force = false) {
 /** The capture box's project picker, kept in step with the project list. */
 function fillFor() {
   const sel = $('#idea-for');
-  const opts = [['', 'New project'], ...projects.filter((p) => !p.hidden).map((p) => [p.id, p.name]).sort((a, b) => a[1].localeCompare(b[1])), ['oberth', 'Oberth']];
+  const opts = [['', 'New project'], ...projects.filter((p) => !p.hidden).map((p) => [p.id, p.name]).sort((a, b) => a[1].localeCompare(b[1])), ...selfTarget()];
   const html = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join('');
   if (sel.dataset.html === html) return;
   const keep = sel.value;

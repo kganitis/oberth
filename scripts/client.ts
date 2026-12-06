@@ -93,7 +93,7 @@ export async function resolveProject(ctx: Ctx, arg: string | undefined): Promise
   throw new OberthError([
     `Oberth has no project at ${rootLabel(root)}/${parts.slice(0, 2).join('/')}.`,
     // the launchers say what they look for, so a launcher added in service/launchers.ts shows here too
-    `It looks two levels deep for: ${LAUNCHERS.filter((l) => l.type !== 'override').map((l) => l.looksFor).join(', ')}, or a git repo, package.json or pyproject.toml (a library).`,
+    `It looks two levels deep for: ${LAUNCHERS.filter((l) => l.type !== 'override' && l.type !== 'oberth-demo').map((l) => l.looksFor).join(', ')}, or a git repo, package.json or pyproject.toml (a library).`,
     `For anything else, add a .oberth.json in the project root (see ${rootLabel({ path: REPO_DIR, label: '' })}/docs/integrating-projects.md).`,
   ].join('\n'));
 }
@@ -107,16 +107,23 @@ export const preflightLines = (p: any): string[] =>
 const IDEA_ID = /^i[0-9a-z]{3}$/;
 export const isIdeaId = (s: string | undefined): boolean => !!s && IDEA_ID.test(s);
 
-/** What an idea is for: a project (an id or a path, or "here" for this folder), or Oberth itself, which isn't a listed project. */
+/**
+ * What an idea is for: a project (an id or a path, or "here" for this folder). Oberth itself is a listed project when
+ * its folder lies in a root; when it doesn't, "oberth" or a path inside it means the stand-in the service keeps for it.
+ */
 async function ideaTarget(ctx: Ctx, arg: string): Promise<{ id: string; name: string }> {
-  if (arg === 'oberth') return { id: 'oberth', name: 'Oberth' };
   const where = arg === 'here' ? undefined : arg;
   try {
-    const abs = realpathSync(resolve(ctx.cwd, (where ?? ctx.cwd).replace(/^~(?=\/|$)/, homedir())));
-    const self = realpathSync(ctx.selfDir ?? REPO_DIR);
-    if (abs === self || abs.startsWith(self + '/')) return { id: 'oberth', name: 'Oberth' };
-  } catch { /* not a folder: resolveProject says why */ }
-  return resolveProject(ctx, where);
+    return await resolveProject(ctx, where);
+  } catch (err) {
+    if (arg === 'oberth') return { id: 'oberth', name: 'Oberth' };
+    try {
+      const abs = realpathSync(resolve(ctx.cwd, (where ?? ctx.cwd).replace(/^~(?=\/|$)/, homedir())));
+      const self = realpathSync(ctx.selfDir ?? REPO_DIR);
+      if (abs === self || abs.startsWith(self + '/')) return { id: 'oberth', name: 'Oberth' };
+    } catch { /* not a folder */ }
+    throw err;
+  }
 }
 
 const ago = (ms: number): string => {

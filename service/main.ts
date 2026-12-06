@@ -71,10 +71,12 @@ function reload() {
 }
 
 const projects = () => discoverProjects(config.roots, defaults, config.exclude);
-// Oberth is left out of its own project list, but what was done on it is worth finding and keeping (config.json "self")
-const self = { id: 'oberth', name: 'Oberth', dir: root };
-const withSelf = <T,>(list: T[], me: T): T[] => (config.self ? [...list, me] : list);
 const realOr = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+// Oberth's folder is listed when it lies in a root; when it doesn't (cloned elsewhere), what was done on it is still
+// worth finding and keeping, under this stand-in (config.json "self")
+const self = { id: 'oberth', name: 'Oberth', dir: root };
+const withSelf = <T extends { dir: string },>(list: T[], me: T): T[] =>
+  (config.self && !list.some((p) => realOr(p.dir) === realOr(root)) ? [...list, me] : list);
 
 const freePort = () => new Promise<number>((resolve, reject) => {
   const s = netServer().listen(0, '127.0.0.1', () => {

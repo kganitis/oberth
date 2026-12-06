@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeTree } from './fixtures/tree.ts';
-import { hugo, LAUNCHERS, launcherOf, npmDev, override, servePy, staticSite, type PlanBase } from '../service/launchers.ts';
+import { DEMO_URL, hugo, LAUNCHERS, launcherOf, npmDev, oberthDemo, override, servePy, staticSite, type PlanBase } from '../service/launchers.ts';
 import type { Project } from '../service/types.ts';
 
 const base = (o: Partial<PlanBase> = {}): PlanBase => ({ mode: 'local', lan: false, base: { cwd: '/p', env: {} }, install: [], port: '4100', localUrl: 'http://localhost:4100/', lanIp: '192.168.1.5', ...o });
@@ -12,6 +12,18 @@ const project = (o: Partial<Project>): Project => ({ id: 'p', relPath: 'p', dir:
 test('every launcher has a unique type, and override is never detected', () => {
   assert.equal(new Set(LAUNCHERS.map((l) => l.type)).size, LAUNCHERS.length);
   assert.equal(override.detect(makeTree({ 'index.html': '' }), null), null);
+  assert.equal(oberthDemo.detect(makeTree({ 'package.json': JSON.stringify({ scripts: { dev: 'x' } }) }), { scripts: { dev: 'x' } }), null);
+});
+
+test('oberth-demo: runs npm run demo on 7790, never the service itself; no phone mode, no stable address', () => {
+  const p = project({ starter: { type: 'oberth-demo' } });
+  const plan = oberthDemo.plan(p, base({ install: [{ argv: ['npm', 'install'], label: 'install' }] }))!;
+  assert.deepEqual(plan.steps, [{ argv: ['npm', 'install'], label: 'install' }, { argv: ['npm', 'run', 'demo'] }]);
+  assert.equal(plan.localUrl, DEMO_URL);
+  assert.equal(DEMO_URL, 'http://127.0.0.1:7790/');
+  assert.equal(oberthDemo.plan(p, base({ lan: true, mode: 'lan' })), null);
+  assert.equal(oberthDemo.noAddress, true);
+  assert.equal(launcherOf(p), oberthDemo);
 });
 
 test('npm-dev: a dev script; Electron makes a window app; phone mode for plain Vite only', () => {
