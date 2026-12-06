@@ -58,7 +58,8 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
     dashboardDir: opts.dashboardDir ?? makeTree({ 'index.html': '<html><head><title>x</title></head><body></body></html>', 'app.js': '', 'logbook.html': '<html><head><title>l</title></head><body>logbook page</body></html>', 'logbook.js': '', 'style.css': '', 'logo.svg': '<svg/>', 'emblem.svg': '<svg/>', 'about.html': '<html>about page</html>' }),
     listeners: async () => opts.listeners?.(dir) ?? [],
     effects: { openUrl: (u) => opened.push(u), openAssistant: (d) => claude.push(d), openSession: (id) => claude.push(`session ${id}`), openNewSession: (d, q) => claude.push(`new ${d} :: ${q}`), openInEditor: (d) => editor.push(`code ${d}`), openFile: (f, l) => editor.push(`file ${f}:${l}`), revealInFinder: (d) => editor.push(`finder ${d}`), revealFile: (f) => editor.push(`reveal ${f}`), lanIp: () => '192.168.1.24' },
-    pathEnv: opts.pathEnv ?? process.env.PATH!, freePort: async () => 0, keepWeb: async (m) => m, groupRss: async () => 5_000_000,
+    pathEnv: opts.pathEnv ?? process.env.PATH!, freePort: async () => 0, keepWeb: async (m) => m, groupRss: async () => 5_000_000, groupsRss: async (g) => g.length * 1_000_000,
+    backupStatus: () => ({ exit: 0, line: 'rsync exit 0', at: 2000, lastCleanAt: 2000 }), version: '9.9.9', configFile: '/cfg/config.json',
     activity,
     proxyUp: () => !!opts.proxy, proxyPort: 7700, outside: opts.outside,
     roots: opts.devRoot ? [{ path: opts.devRoot, label: 'dev' }] : [], exclude: ['private-one', 'private-two'], self: { id: 'oberth', name: 'Oberth', dir: '/oberth' },
@@ -381,7 +382,7 @@ test('scripts: cancel stops a long run and records it as cancelled', async () =>
 test('errors route needs the token and starts empty', async () => {
   const s = setup();
   assert.equal((await s.call('GET', '/api/projects/app/errors')).status, 403);
-  assert.deepEqual(JSON.parse((await s.call('GET', '/api/projects/app/errors', { 'X-Oberth-Token': TOKEN })).body), { count: 0, groups: [] });
+  assert.deepEqual(JSON.parse((await s.call('GET', '/api/projects/app/errors', { 'X-Oberth-Token': TOKEN })).body), { count: 0, groups: [], refs: [] });
 });
 
 test('git route: null outside a repository', async () => {
@@ -839,10 +840,15 @@ test('sidebar: every page gets the one shared sidebar, the same links, with its 
     return { links: links.map((m) => [m[2], m[3]]), current: links.filter((m) => m[1] === 'nav on' && m[0].includes('aria-current="page"')).map((m) => m[3]) };
   };
   const [home, logbook, about] = await Promise.all(['/', '/logbook', '/about'].map(navOf));
-  assert.deepEqual(home.links, [['/', 'Projects'], ['/#agenda', 'Agenda'], ['/#ideas', 'Ideas'], ['/logbook', 'Logbook'], ['/about', 'About']]);
+  // the now pages first, then the later and outside ones, Settings at the foot; About is behind the version in the footer
+  assert.deepEqual(home.links, [['/', 'Projects'], ['/#agenda', 'Agenda'], ['/#sessions', 'Sessions'], ['/#ideas', 'Ideas'], ['/logbook', 'Logbook'], ['/#world', 'Out in the world'], ['/#settings', 'Settings']]);
   assert.deepEqual(logbook.links, home.links);
   assert.deepEqual(about.links, home.links);
-  assert.deepEqual([home.current, logbook.current, about.current], [['Projects'], ['Logbook'], ['About']]);
+  assert.deepEqual([home.current, logbook.current, about.current], [['Projects'], ['Logbook'], []]);
+  const aboutHtml = (await s.call('GET', '/about')).body;
+  assert.match(aboutHtml, /<a class="ver on" href="\/about" data-page="about" aria-current="page"[^>]*>Oberth<span id="sb-version">/, 'on About, the version link is the current one');
+  assert.ok(!(await s.call('GET', '/')).body.includes('class="ver on"'));
+  assert.ok(aboutHtml.includes('<span id="sb-version"> 9.9.9</span>'), 'the version, from package.json');
   assert.ok(!(await s.call('GET', '/about')).body.includes('oberth-token'), 'the About page still carries no token');
 });
 
@@ -916,4 +922,77 @@ test('modules that are off: their routes and sidebar links go, asks are refused 
   assert.equal((await s.post('/api/ideas', { title: 'x' })).status, 404);
   assert.equal((await s.post('/api/projects/app/asks', { text: 'Review this' })).status, 404);
   assert.equal((await s.call('GET', '/api/logbook/week', { 'X-Oberth-Token': TOKEN })).status, 404);
+});
+
+test('status: what the running servers use together, the last clean backup and the version, without a token', async () => {
+  const s = setup();
+  assert.deepEqual(JSON.parse((await s.call('GET', '/api/status')).body), { serving: 0, backup: { at: 2000, ok: true }, version: '9.9.9' });
+  await s.post('/api/projects/app/launch', { mode: 'local', open: false });
+  await until(() => s.runner.state('app').status === 'running');
+  const st = JSON.parse((await s.call('GET', '/api/status')).body);
+  assert.deepEqual([st.serving, st.memory], [1, 1_000_000]);
+});
+
+test('config: how many folders are left out, never their names; Settings can show config.json in Finder', async () => {
+  const s = setup();
+  const r = await s.call('GET', '/api/config');
+  const c = JSON.parse(r.body);
+  assert.deepEqual([c.excluded, c.configFile, c.version], [2, '/cfg/config.json', '9.9.9']);
+  assert.ok(!r.body.includes('private-one') && !r.body.includes('private-two'));
+  assert.equal((await s.post('/api/config/reveal')).status, 200);
+  assert.deepEqual(s.editor, ['reveal /cfg/config.json']);
+});
+
+test('a launch marks the project used, for the offer to stop servers nobody opens', async () => {
+  const s = setup();
+  const before = Date.now();
+  assert.equal(JSON.parse((await s.call('GET', '/api/projects')).body).find((p: any) => p.id === 'app').lastUsedAt, undefined);
+  await s.post('/api/projects/app/launch', { mode: 'local', open: false });
+  assert.ok(JSON.parse((await s.call('GET', '/api/projects')).body).find((p: any) => p.id === 'app').lastUsedAt >= before);
+});
+
+test('activity: ?days=2 adds yesterday, for Since yesterday', async () => {
+  const s = setup();
+  s.activity.add({ id: 'app', kind: 'commit', text: 'abc1234 yesterday’s work', at: Date.now() - 86_400_000 });
+  s.activity.add({ id: 'app', kind: 'commit', text: 'def5678 today’s work' });
+  const today = JSON.parse((await s.call('GET', '/api/activity')).body).map((e: any) => e.text);
+  const two = JSON.parse((await s.call('GET', '/api/activity?days=2')).body).map((e: any) => e.text);
+  assert.deepEqual([today.length, two.length], [1, 2]);
+});
+
+test('Later takes how long: an hour, tomorrow, Monday, a week, or until it gets worse; anything else is refused', async () => {
+  const s = setup();
+  assert.equal((await s.post('/api/projects/app/asks', { text: 'Review the matches' })).status, 200);
+  const key = JSON.parse((await s.call('GET', '/api/agenda', { 'X-Oberth-Token': TOKEN })).body).needs[0].key;
+  assert.equal((await s.post('/api/agenda/later', { key, for: 'forever' })).status, 400);
+  assert.equal((await s.post('/api/agenda/later', { key, for: 'worse' })).status, 400, 'an ask has no count to get worse');
+  assert.equal((await s.post('/api/agenda/later', { key, for: 'hour' })).status, 200);
+  const later = JSON.parse((await s.call('GET', '/api/agenda', { 'X-Oberth-Token': TOKEN })).body).later[0];
+  assert.ok(later.laterUntil > Date.now() + 59 * 60_000 && later.laterUntil < Date.now() + 61 * 60_000);
+});
+
+test('a failed launch: its errors name the project\'s files under ids, which open in the editor; a brief for the assistant', async () => {
+  const dir = makeTree({ 'src/': '', 'src/rank.ts': 'export {}\n' });
+  const say = "console.error(\"Error: Expected ')' at src/rank.ts:88:14, see ../elsewhere.ts:1 and src/gone.ts:2\"); process.exit(1)";
+  const s = setup({ projects: [{ id: 'app', relPath: 'app', dir, name: 'App', kind: 'app', starter: { type: 'override', argv: [process.execPath, '-e', say] }, scripts: {}, needsInstall: false }] });
+  await s.post('/api/projects/app/launch', { mode: 'local', open: false });
+  await until(() => s.runner.state('app').status === 'failed');
+  const auth = { 'X-Oberth-Token': TOKEN };
+  const e = JSON.parse((await s.call('GET', '/api/projects/app/errors', auth)).body);
+  assert.deepEqual(e.refs.map((r: any) => r.text), ['src/rank.ts:88'], 'only files inside the project that exist');
+  assert.equal((await s.post('/api/projects/app/open-ref', { ref: 'nope' })).status, 404);
+  assert.equal((await s.post('/api/projects/app/open-ref', { ref: e.refs[0].id })).status, 200);
+  assert.deepEqual(s.editor, [`file ${join(realpathSync(dir), 'src/rank.ts')}:88`]);
+  assert.equal((await s.call('GET', '/api/projects/app/failure-brief')).status, 403);
+  const brief = JSON.parse((await s.call('GET', '/api/projects/app/failure-brief', auth)).body).text;
+  assert.match(brief, /App's dev server stopped with an error/);
+  assert.match(brief, /src\/rank\.ts:88:14/);
+  assert.equal((await s.post('/api/projects/app/ask-failure')).status, 200);
+  assert.equal(s.claude.at(-1), `new ${dir} :: ${brief}`);
+});
+
+test('ask-failure refuses a project that has not failed', async () => {
+  const s = setup();
+  assert.equal((await s.post('/api/projects/app/ask-failure')).status, 409);
+  assert.equal((await s.call('GET', '/api/projects/app/failure-brief', { 'X-Oberth-Token': TOKEN })).status, 409);
 });

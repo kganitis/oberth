@@ -11,7 +11,7 @@ import type { GitFacts } from './gitinfo.ts';
  * of date; only asks and Later are kept. Design: docs/architecture.md, "The Agenda".
  */
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-export const THRESHOLDS = { quiet: 15 * MIN, unpushed: DAY, uncommitted: 7 * DAY, askOpen: 14 * DAY, backup: DAY, snapshots: 2 * DAY, later: 7 * DAY, doneKept: 30 * DAY };
+export const THRESHOLDS = { quiet: 15 * MIN, unpushed: DAY, uncommitted: 7 * DAY, askOpen: 14 * DAY, backup: DAY, snapshots: 2 * DAY, later: 7 * DAY, laterWorse: 30 * DAY, doneKept: 30 * DAY };
 export const ASK_LIMITS = { text: 200, detail: 1000, open: 10 };
 
 export type AgendaAction =
@@ -46,7 +46,8 @@ export interface AgendaItem {
 }
 
 export interface Ask { id: string; projectId: string; text: string; detail?: string; sessionId?: string; createdAt: number; updatedAt: number; doneAt?: number }
-export interface AgendaState { asks: Ask[]; later: Record<string, { until: number; fingerprint: string }> }
+/** worse: back only when the count grows (a git item's files or commits), not on any change */
+export interface AgendaState { asks: Ask[]; later: Record<string, { until: number; fingerprint: string; worse?: boolean }> }
 
 
 export interface AgendaProject { id: string; name: string; dir: string; hidden?: boolean }
@@ -215,7 +216,12 @@ export function fixFor(it: AgendaItem): string | undefined {
 
 const isLater = (it: AgendaItem, state: AgendaState, now: number): boolean => {
   const l = state.later[it.key];
-  return !!l && l.until > now && l.fingerprint === it.fingerprint;
+  if (!l || l.until <= now) return false;
+  if (l.worse) {
+    const [was, is] = [Number(l.fingerprint), Number(it.fingerprint)];
+    if (Number.isFinite(was) && Number.isFinite(is)) return is <= was;
+  }
+  return l.fingerprint === it.fingerprint;
 };
 
 /**
@@ -294,9 +300,26 @@ export function closeAsk(stateDir: string, id: string, now = Date.now()): boolea
   return true;
 }
 
-export function putOffLater(stateDir: string, it: AgendaItem, now = Date.now()): void {
+/**
+ * How long Later holds. Every kind also ends early when the item changes, except worse, which waits for the count to grow
+ * (only git items have a count). week is the plain Later: until it changes, for at most a week.
+ */
+export const LATER_FOR = ['hour', 'tomorrow', 'monday', 'week', 'worse'] as const;
+export type LaterFor = (typeof LATER_FOR)[number];
+const atNine = (d: Date) => { d.setHours(9, 0, 0, 0); return d.getTime(); };
+export function laterUntil(how: LaterFor, now: number): number {
+  const d = new Date(now);
+  if (how === 'hour') return now + HOUR;
+  if (how === 'tomorrow') { d.setDate(d.getDate() + 1); return atNine(d); }
+  if (how === 'monday') { d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7)); return atNine(d); }
+  if (how === 'worse') return now + THRESHOLDS.laterWorse;
+  return now + THRESHOLDS.later;
+}
+
+export function putOffLater(stateDir: string, it: AgendaItem, now = Date.now(), how: LaterFor = 'week'): void {
+  if (how === 'worse' && it.source !== 'git') throw new Error('only uncommitted or unpushed work can wait until it gets worse');
   const s = loadAgendaState(stateDir);
-  s.later[it.key] = { until: now + THRESHOLDS.later, fingerprint: it.fingerprint };
+  s.later[it.key] = { until: laterUntil(how, now), fingerprint: it.fingerprint, ...(how === 'worse' ? { worse: true } : {}) };
   saveAgendaState(stateDir, s, now);
 }
 

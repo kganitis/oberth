@@ -1,7 +1,7 @@
 // The only place real dependencies are wired: config.json decides the roots, the assistant, the editor, the browser
 // and which modules run; everything below hands those to the parts that need them. Tests build the same createApp()
 // with fakes (tests/server.test.ts). When config.json changes, reload() takes up what can change while running.
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createServer as netServer } from 'node:net';
 import { join } from 'node:path';
 import { loadAbout } from './about.ts';
@@ -31,6 +31,9 @@ import { Recall } from './recall.ts';
 import { Runner } from './runner.ts';
 import { ScriptRunner } from './scripts.ts';
 import { createApp } from './server.ts';
+
+/** Oberth's own version, from its package.json, for the sidebar; undefined if it can't be read. */
+const ownVersion = (): string | undefined => { try { return JSON.parse(readFileSync(join(REPO_DIR, 'package.json'), 'utf8')).version; } catch { return undefined; } };
 import { createProxy } from './proxy.ts';
 
 const root = REPO_DIR;
@@ -139,6 +142,9 @@ app = createApp({
   freePort,
   activity,
   backupLog: config.backup.log,
+  ...(on.backup ? { backupStatus: () => readBackupStatus(config.backup.log) } : {}),
+  version: ownVersion(),
+  configFile: config.file,
   live: new LiveChecker(),
   ...(on.recall ? {
     recall: new Recall({

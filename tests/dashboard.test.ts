@@ -94,3 +94,14 @@ test('colours: the launch control is blue while it works, green once it serves, 
   assert.match(rule('.launch.stopping'), /var\(--muted\)/);
   assert.match(css, /\.launch \.sg\.go::after \{[^}]*var\(--blue\)/);
 });
+
+test('wording: what comes back from Later reads forward, today and tomorrow by the clock', () => {
+  const js = read('app.js');
+  const src = `${js.match(/const backOn = .*;/)![0]}\n${js.match(/function backWhen\(ms\) \{[\s\S]*?\n\}/)![0]}`;
+  const backWhen = new Function(`${src} return backWhen;`)() as (ms: number) => string;
+  const at = (days: number, h: number, m = 0) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m, 0, 0); return d.getTime(); };
+  assert.equal(backWhen(at(0, 23, 59)), 'today at 23:59');
+  assert.equal(backWhen(at(1, 9)), 'tomorrow at 09:00');
+  assert.match(backWhen(at(3, 9)), /^on [A-Z][a-z]+day at 09:00$/);
+  assert.match(backWhen(at(20, 9)), /^on [A-Z][a-z]+day, /);
+});

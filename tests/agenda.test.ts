@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addAsk, Agenda, bringBack, buildAgenda, cleanAsk, closeAsk, fixFor, loadAgendaState, openAsks, putOffLater, THRESHOLDS, type AgendaInputs, type AgendaState } from '../service/agenda.ts';
+import { addAsk, Agenda, bringBack, buildAgenda, cleanAsk, closeAsk, fixFor, laterUntil, loadAgendaState, openAsks, putOffLater, THRESHOLDS, type AgendaInputs, type AgendaState } from '../service/agenda.ts';
 import type { ClaudeSession } from '../service/claudesessions.ts';
 import type { GitFacts } from '../service/gitinfo.ts';
 
 const NOW = Date.parse('2026-11-05T12:00:00');
-const HOUR = 3_600_000, DAY = 24 * HOUR;
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const state = (): AgendaState => ({ asks: [], later: {} });
 const session = (over: Partial<ClaudeSession> = {}): ClaudeSession => ({
   id: 'local_1', title: 'A session', folder: '/dev/app', lastActivityAt: NOW - HOUR, latestUserFrameAt: NOW - 2 * HOUR, lastTurnEdgeAt: NOW - HOUR, lastAssistantUuid: 'u1', ...over,
@@ -196,6 +196,37 @@ test('later lists the soonest back first, and a held Needs you item does not cou
   const s: AgendaState = { asks: [], later: { 'session:local_1': { until: NOW + 3 * DAY, fingerprint: 'summary:u1' }, 'git:app:unpushed': { until: NOW + DAY, fingerprint: '2' } } };
   const a = build({ sessions: [session({ summary: blocked })], git: new Map([['app', facts({ ahead: 2, unpushedAt: NOW - 2 * DAY })]]) }, s);
   assert.deepEqual([a.count, a.needs.length, a.later.map((it) => it.key)], [0, 0, ['git:app:unpushed', 'session:local_1']]);
+});
+
+test('Later for an hour, until tomorrow or until Monday ends at that time, and early when the item changes', () => {
+  const sat = new Date(2026, 11, 5, 14, 30).getTime(); // a Saturday afternoon
+  assert.equal(laterUntil('hour', sat), sat + HOUR);
+  assert.equal(laterUntil('tomorrow', sat), new Date(2026, 11, 6, 9, 0).getTime());
+  assert.equal(laterUntil('monday', sat), new Date(2026, 11, 7, 9, 0).getTime());
+  assert.equal(laterUntil('monday', new Date(2026, 11, 7, 10, 0).getTime()), new Date(2026, 11, 14, 9, 0).getTime(), 'on a Monday: the next one');
+  assert.equal(laterUntil('week', sat), sat + THRESHOLDS.later);
+  const dir = mkdtempSync(join(tmpdir(), 'agenda-'));
+  const git = (ahead: number) => new Map([['app', facts({ ahead, unpushedAt: NOW - 2 * DAY })]]);
+  putOffLater(dir, build({ git: git(3) }).look[0], NOW, 'hour');
+  assert.equal(build({ git: git(3) }, loadAgendaState(dir), NOW + 30 * MIN).look.length, 0);
+  assert.equal(build({ git: git(3) }, loadAgendaState(dir), NOW + HOUR + 1).look.length, 1, 'the hour is up');
+  assert.equal(build({ git: git(4) }, loadAgendaState(dir), NOW + 30 * MIN).look.length, 1, 'it changed');
+});
+
+test('Later until it gets worse: a git item stays away while its count holds or falls, and comes back when it grows', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agenda-'));
+  const git = (changed: number) => new Map([['app', facts({ changed, changedAt: NOW - 8 * DAY })]]);
+  const item = build({ git: git(2) }).look[0];
+  assert.equal(item.source, 'git');
+  putOffLater(dir, item, NOW, 'worse');
+  const s = loadAgendaState(dir);
+  assert.equal(s.later[item.key].worse, true);
+  assert.equal(build({ git: git(2) }, s).look.length, 0);
+  assert.equal(build({ git: git(1) }, s).look.length, 0, 'fewer files: still away');
+  assert.equal(build({ git: git(3) }, s).look.length, 1, 'more files: back');
+  assert.equal(build({ git: git(2) }, s, NOW + THRESHOLDS.laterWorse + 1).look.length, 1, 'never away for good');
+  const ask = addAsk(dir, 'app', { text: 'Review it' }, NOW);
+  assert.throws(() => putOffLater(dir, build({}, loadAgendaState(dir)).needs.find((it) => it.key === `ask:${ask.id}`)!, NOW, 'worse'), /only uncommitted or unpushed/);
 });
 
 test('bringBack undoes Later at once', () => {

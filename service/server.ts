@@ -9,11 +9,11 @@ import { buildPlan, phoneAvailable } from './commands.ts';
 import { launcherOf } from './launchers.ts';
 import { cleanAbout, loadAbout, saveAbout, STATUSES, LIMITS as ABOUT_LIMITS, type ProjectStatus } from './about.ts';
 import { addIdea, addNote, briefOf, cleanIdea, cleanNote, deleteIdea, dropIdea, editIdea, FOLDER, LIMITS as IDEA_LIMITS, linksOf, loadIdeas, markStarted, restoreIdea, sessionOf, slugOf, viewIdeas, type Idea } from './ideas.ts';
-import { addAsk, bringBack, cleanAsk, closeAsk, openAsks, putOffLater, type Agenda, type AgendaProject } from './agenda.ts';
+import { addAsk, bringBack, cleanAsk, closeAsk, LATER_FOR, openAsks, putOffLater, type Agenda, type AgendaProject, type LaterFor } from './agenda.ts';
 import type { ActivityLog } from './activity.ts';
 import { buildWeek, lastWeekStart, parseDay } from './week.ts';
 import { buildReview, markReviewSeen, type Review } from './review.ts';
-import { BACKUP_LOG } from './backupstatus.ts';
+import { BACKUP_LOG, type BackupStatus } from './backupstatus.ts';
 import { deployOf, depsOf, historyOf, pypiVersion, pyprojectName, stackOf, visibilityOf } from './facts.ts';
 import { assistantView, type Assistant, type AssistantState } from './assistant.ts';
 import { findHolder, portInUse, type Conflict } from './conflicts.ts';
@@ -27,7 +27,8 @@ import type { LiveChecker } from './livecheck.ts';
 import { foreignUrl, keepWebListeners, matchForeign } from './ports.ts';
 import { addressOf, hostTable, PROXY_PORT, type Target } from './proxy.ts';
 import { preflight, readFacts, type Finding } from './preflight.ts';
-import { groupRss } from './procinfo.ts';
+import { groupRss, groupsRss } from './procinfo.ts';
+import { stripAnsi } from './ansi.ts';
 import { qrSvg } from './qr.ts';
 import { RECALL_KINDS, type Recall, type RecallKind } from './recall.ts';
 import { lastChange, recency, recencyOf } from './recent.ts';
@@ -55,8 +56,15 @@ export interface AppDeps {
   freePort: () => Promise<number>;
   /** filters leftover listeners down to ones serving pages; tests pass identity */
   keepWeb?: (m: Map<string, Listener[]>) => Promise<Map<string, Listener[]>>;
-  /** resident memory of a process group in bytes; tests pass a fake */
+  /** resident memory of a process group in bytes, and of several together; tests pass fakes */
   groupRss?: (pgid: number) => Promise<number | undefined>;
+  groupsRss?: (pgids: number[]) => Promise<number | undefined>;
+  /** the backup module's reading of its log, for the sidebar's status; absent without the module */
+  backupStatus?: () => BackupStatus | null;
+  /** Oberth's own version (package.json), for the sidebar */
+  version?: string;
+  /** config.json, which the Settings page can show in Finder */
+  configFile?: string;
   /** the AI assistant (assistant.ts): its session states, last prompts and what it can open; absent or id "none" means none */
   assistant?: Assistant;
   /** today's events for the activity strip; absent in tests that don't care */
@@ -99,7 +107,7 @@ function tail(file: string, bytes = 16_384): string {
   } catch { return ''; }
 }
 
-const STATIC: Record<string, string> = { '/app.js': 'text/javascript', '/ideas.js': 'text/javascript', '/logbook.js': 'text/javascript', '/style.css': 'text/css', '/logo.svg': 'image/svg+xml', '/emblem.svg': 'image/svg+xml', '/fonts/jost.woff2': 'font/woff2' };
+const STATIC: Record<string, string> = { '/app.js': 'text/javascript', '/ideas.js': 'text/javascript', '/logbook.js': 'text/javascript', '/style.css': 'text/css', '/logo.svg': 'image/svg+xml', '/emblem.svg': 'image/svg+xml', '/fonts/jost.woff2': 'font/woff2', '/sidebar.js': 'text/javascript' };
 /** The pages' files: when any of them changes on disk, or the setup changes, open pages reload themselves (uiVersion). */
 const UI_FILES = ['index.html', 'logbook.html', 'about.html', 'sidebar.html', ...Object.keys(STATIC).map((p) => p.slice(1))];
 const portOf = (url?: string): number | undefined => (url ? Number(new URL(url).port) || undefined : undefined);
@@ -159,8 +167,58 @@ export function createApp(deps: AppDeps) {
     browser: deps.ui?.browser ?? 'Safari',
     modules: deps.ui?.modules ?? {},
     roots: roots.map((r) => ({ label: r.label, path: rootLabel(r) })),
+    // how many folders are left out, never which: their names stay out of every page
+    excluded: (deps.exclude ?? []).length,
+    ...(deps.configFile ? { configFile: tilde(deps.configFile) } : {}),
+    ...(deps.version ? { version: deps.version } : {}),
     ...(deps.ui?.problems?.length ? { problems: deps.ui.problems } : {}),
   });
+
+  // ---------- the sidebar's status: what the running servers use, the last backup, the version ----------
+
+  async function status() {
+    const live = deps.projects().map((p) => runner.state(p.id)).filter((st) => st.status === 'running' && st.pid);
+    const memory = live.length ? await (deps.groupsRss ?? groupsRss)(live.map((st) => st.pid!)) : undefined;
+    const b = deps.backupStatus?.() ?? null;
+    return { serving: live.length, memory, backup: b ? { at: b.lastCleanAt ?? null, ok: b.exit === 0 && b.lastCleanAt !== undefined } : null, version: deps.version ?? null };
+  }
+
+  /** When each project was last used: launched or opened from Oberth, or a request through its stable address. For the idle offer. */
+  const used = new Map<string, number>();
+
+  /**
+   * Places in a failed server's error lines that name a file of the project and a line ("src/lib/rank.ts:88:14"), each under
+   * an id this service hands out, so the page can open one in the editor without ever sending a path (open-ref).
+   */
+  const fileRefs = new Map<string, Map<string, { path: string; line: number }>>();
+  const REF = /((?:\.{1,2}\/|\/)?[\w@.-]+(?:\/[\w@.-]+)*\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|go|rs|php|css|scss|html|md|json|toml|ya?ml))[:(](\d+)/g;
+  function refsFor(p: Project, groups: { lines: string[] }[]) {
+    const map = new Map<string, { path: string; line: number }>();
+    const out: { id: string; group: number; text: string }[] = [];
+    let base: string;
+    try { base = realpathSync(p.dir); } catch { return out; }
+    groups.forEach((g, gi) => g.lines.forEach((raw) => {
+      for (const m of stripAnsi(raw).matchAll(REF)) {
+        let real: string;
+        try { real = realpathSync(m[1].startsWith('/') ? m[1] : join(p.dir, m[1])); } catch { continue; }
+        if (!real.startsWith(`${base}/`) || !statSync(real).isFile()) continue; // only the project's own files
+        const id = `r${map.size}`;
+        map.set(id, { path: real, line: Number(m[2]) });
+        out.push({ id, group: gi, text: m[0] });
+      }
+    }));
+    fileRefs.set(p.id, map);
+    return out;
+  }
+
+  /** What a new assistant session is given for a failed launch: the error and the last lines, written here, never taken from a request. */
+  function failureBrief(p: Project): string | undefined {
+    const st = runner.state(p.id);
+    if (st.status !== 'failed') return undefined;
+    const last = runner.errors(p.id)?.groups.at(-1)?.lines ?? tail(runner.logPath(p.id), 4096).split('\n').slice(-25);
+    const lines = last.map(stripAnsi).filter((l) => l.trim()).join('\n');
+    return `${p.name}'s dev server stopped with an error: ${st.error ?? 'no reason given'}.\n\nThe last lines of its output:\n\n${lines}\n\nFind the cause and fix it. Tell me what it was before changing anything big.`;
+  }
 
   // ---------- stable addresses (proxy.ts, docs/architecture.md, "Stable addresses") ----------
 
@@ -179,7 +237,7 @@ export function createApp(deps: AppDeps) {
   /** Where the proxy sends a project's requests: the run Oberth launched, else the project's leftover server. */
   async function proxyTarget(id: string): Promise<Target | undefined> {
     const st = runner.state(id);
-    if (st.status === 'running' && st.url) return targetAt(st.url);
+    if (st.status === 'running' && st.url) { used.set(id, Date.now()); return targetAt(st.url); }
     const fl = (await foreignNow()).get(id) ?? [];
     const url = fl.length ? await foreignUrl(fl) : undefined;
     return url ? targetAt(url) : undefined;
@@ -228,7 +286,7 @@ export function createApp(deps: AppDeps) {
         errors: runner.errors(p.id)?.count ?? 0, checks: scriptNames(p).pinned, assistant: sessions.get(p.dir),
         conflict: conflictFor(p, listeners, projects),
         preflight: preflightFor(p, listeners, projects, fl),
-        address: addressFor(p, table), openPort: deps.defaults[p.id]?.openPort,
+        address: addressFor(p, table), openPort: deps.defaults[p.id]?.openPort, lastUsedAt: used.get(p.id),
         about: about[p.id] ?? {}, stack: stackOf(p, depsOf(p.dir)),
         liveStatus: live && withLive ? (deps.live?.refresh(live), deps.live?.get(live)) : undefined,
         // last result per script, without output: enough for badges and the menu's notifications
@@ -242,6 +300,7 @@ export function createApp(deps: AppDeps) {
   /** open: false launches without opening the browser (oberth check, from agent sessions in other projects). */
   async function launch(p: Project, mode: Mode, open = true) {
     if (runner.state(p.id).status === 'stopping') return runner.state(p.id); // ignore clicks while it shuts down
+    used.set(p.id, Date.now());
     const projects = deps.projects();
     const listeners = await deps.listeners();
     const foreign = (await foreignMap(projects, listeners)).get(p.id) ?? [];
@@ -477,9 +536,11 @@ export function createApp(deps: AppDeps) {
     nav = nav.replace(/^<!--[\s\S]*?-->\n/, '')
       .replace(new RegExp(`<a class="nav"([^>]*) data-page="${current}"`), `<a class="nav on"$1 data-page="${current}" aria-current="page"`)
       .replace('<span class="n" id="nav-need"></span>', `<span class="n" id="nav-need">${need || ''}</span>`)
-      .replace('<span class="n grey" id="nav-ideas-n"></span>', `<span class="n grey" id="nav-ideas-n">${open || ''}</span>`);
+      .replace('<span class="n grey" id="nav-ideas-n"></span>', `<span class="n grey" id="nav-ideas-n">${open || ''}</span>`)
+      .replace('<span id="sb-version"></span>', `<span id="sb-version">${deps.version ? ` ${attr(deps.version)}` : ''}</span>`)
+      .replace(new RegExp(`<a class="ver"([^>]*) data-page="${current}"`), `<a class="ver on"$1 data-page="${current}" aria-current="page"`);
     // a module that is off has no link (config.json "modules")
-    for (const m of ['agenda', 'ideas', 'logbook']) if (deps.ui?.modules[m] === false) nav = nav.replace(new RegExp(`\\s*<a class="nav[^"]*"[^>]* data-page="${m}"[\\s\\S]*?</a>`), '');
+    for (const m of ['agenda', 'ideas', 'logbook', 'outside']) if (deps.ui?.modules[m] === false) nav = nav.replace(new RegExp(`\\s*<a class="nav[^"]*"[^>]* data-page="${m}"[\\s\\S]*?</a>`), '');
     return html.replace('<!--sidebar-->', nav);
   }
 
@@ -507,6 +568,8 @@ export function createApp(deps: AppDeps) {
       }
       // what the pages and the menu bar adapt to: the assistant (or none), the editor, the browser, the modules
       if (path === '/api/config') return json(res, setup());
+      // the sidebar's status; no token: memory, a backup time and a version say nothing private
+      if (path === '/api/status') return json(res, await status());
       // the version of the pages' files; an open page reloads when it changes (no token: it says nothing private)
       if (path === '/api/ui') return json(res, { version: uiVersion() });
       // still no script and no token: only the sidebar is put in
@@ -515,7 +578,9 @@ export function createApp(deps: AppDeps) {
       if (path === '/api/projects') return json(res, await views(url.searchParams.get('live') === '1'));
       if (path === '/api/activity') {
         // this route needs no token, so session titles stay out of it
-        const all = (deps.activity?.today() ?? []).filter((e) => e.kind !== 'session' && e.kind !== 'idea' && e.kind !== 'usage' && e.kind !== 'change').sort((a, b) => b.at - a.at).slice(0, 60);
+        // ?days=2 adds yesterday, for the page's "Since yesterday"
+        const days = url.searchParams.get('days') === '2' ? [...(deps.activity?.onDay(Date.now() - 86_400_000) ?? []), ...(deps.activity?.today() ?? [])] : deps.activity?.today() ?? [];
+        const all = days.filter((e) => e.kind !== 'session' && e.kind !== 'idea' && e.kind !== 'usage' && e.kind !== 'change').sort((a, b) => b.at - a.at).slice(0, 200);
         return json(res, all);
       }
       if ((path === '/api/logbook/week' || path === '/api/review') && !on('logbook')) throw offError('logbook');
@@ -590,7 +655,14 @@ export function createApp(deps: AppDeps) {
         if (parts[3] === 'errors') {
           if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden');
           const t = runner.errors(p.id);
-          return json(res, { count: t?.count ?? 0, groups: t?.groups ?? [] });
+          const groups = t?.groups ?? [];
+          return json(res, { count: t?.count ?? 0, groups, refs: refsFor(p, groups) });
+        }
+        if (parts[3] === 'failure-brief') {
+          if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden'); // log lines
+          const text = failureBrief(p);
+          if (!text) throw new HttpError(409, "it hasn't failed");
+          return json(res, { text });
         }
         if (parts[3] === 'git') {
           const g = await gitDetail(p.dir);
@@ -710,7 +782,14 @@ export function createApp(deps: AppDeps) {
     if (path === '/api/agenda/later') {
       const it = await agenda().item(agendaProjects(), body.key);
       if (!it) throw new HttpError(404, 'not on the agenda');
-      putOffLater(deps.stateDir, it);
+      const how = (body.for ?? 'week') as LaterFor;
+      if (!LATER_FOR.includes(how)) throw new HttpError(400, `for must be one of ${LATER_FOR.join(', ')}`);
+      try { putOffLater(deps.stateDir, it, Date.now(), how); } catch (e: any) { throw new HttpError(400, e.message); }
+      return json(res, { ok: true });
+    }
+    if (path === '/api/config/reveal') {
+      if (!deps.configFile) throw new HttpError(404, 'no config file');
+      effects.revealFile(deps.configFile);
       return json(res, { ok: true });
     }
     // the item's own message, written by Oberth (agenda.ts fixFor), never one from the request
@@ -769,6 +848,20 @@ export function createApp(deps: AppDeps) {
           return json(res, { ok: true });
         }
         case 'editor': case 'vscode': effects.openInEditor(p.dir); return json(res, { ok: true });
+        case 'open-ref': {
+          // a file and line from the last errors list (refsFor), by the id it was handed out under
+          const r = fileRefs.get(p.id)?.get(String(body.ref));
+          if (!r) throw new HttpError(404, 'no such place; open the errors again');
+          effects.openFile(r.path, r.line);
+          return json(res, { ok: true });
+        }
+        case 'ask-failure': {
+          if (!assistant?.openNew) throw noAssistant();
+          const text = failureBrief(p);
+          if (!text) throw new HttpError(409, "it hasn't failed");
+          effects.openNewSession(p.dir, text);
+          return json(res, { ok: true });
+        }
         case 'finder': effects.revealInFinder(p.dir); return json(res, { ok: true });
         case 'free-port': return json(res, await freePortAndRetry(p));
         case 'status': {

@@ -32,8 +32,13 @@
       </form>
       <div id="ideas-list"></div>
     </div>
+    <div id="firstrun" hidden></div>
+    <p class="since" id="since" hidden></p>
     <section id="resume" hidden><h2>Where you left off</h2><div class="resume" id="resume-cards"></div></section>
-    <div class="ixhead"><h2>Every project</h2>
+    <section class="pageview" id="sessions-view" hidden></section>
+    <section class="pageview" id="world-view" hidden></section>
+    <section class="pageview" id="settings-view" hidden></section>
+    <div class="ixhead"><h2>Every project</h2><span class="fchip" id="fchip" hidden></span>
       <div class="filters" id="filters"><span class="sfilters" id="sfilters"><span class="seg"><button data-sfilter="all" class="on">All</button><button data-sfilter="active">Active</button><button data-sfilter="paused">Paused</button><button data-sfilter="shelved">Shelved</button><button data-sfilter="finished">Finished</button><button data-sfilter="idea">Ideas</button></span><span class="seg"><button data-sfilter="released">Released</button></span><span class="seg"><button data-sfilter="todo">To do</button></span></span>
         <span class="view"><label>Group <select id="group-by"><option value="kind">Kind</option><option value="status">Status</option><option value="date">Date</option></select></label><label>Sort <select id="sort-by"><option value="recent">Recent</option><option value="updated">Last updated</option><option value="launched">Last launched</option><option value="name">Name</option><option value="started">Started</option><option value="attention">Needs attention</option></select></label></span></div>
     </div>
@@ -49,7 +54,9 @@
     <div class="dacts" id="d-acts"></div>
     <div class="tabs"><button class="tab" data-tab="about">Overview<span class="n" id="n-about"></span></button><button class="tab" data-tab="output">Output<span class="n" id="n-output"></span></button><button class="tab" data-tab="git">Git</button><button class="tab" data-tab="scripts">Scripts<span class="n" id="n-scripts"></span></button><button class="tab" data-tab="info">Settings</button></div>
     <div class="pane" id="p-output">
+      <div id="ask-box"></div>
       <div class="outbar"><input id="out-q" type="search" placeholder="Search the output" autocomplete="off"><span id="out-n"></span><span class="seg"><button data-filter="all" class="on">All</button><button data-filter="errors">Errors <span id="n-errors"></span></button></span><button class="btn" id="out-copy">Copy</button><button class="btn" id="out-clear" title="Clear the view (the log file is kept)">Clear</button></div>
+      <button class="ohead" id="out-head" hidden title="Back to the top"></button>
       <pre id="term"></pre>
     </div>
     <div class="pane scroll" id="p-about" hidden><div id="d-run"></div><div id="d-about"></div></div>
@@ -63,8 +70,9 @@
 <div id="popover" hidden></div>
 <div class="veil" id="idea-veil" hidden><form class="isheet" id="idea-sheet" role="dialog" aria-label="Start an idea" autocomplete="off"></form></div>
 <div id="stmenu" class="stmenu" role="menu" hidden></div>
-<div class="veil" id="veil" hidden><div class="pal" role="dialog" aria-label="Command palette"><input id="pal-q" placeholder="A project and an action, a filter, or anything to find: dung stop, paused, to do…" autocomplete="off" spellcheck="false"><ul id="pal-res"></ul><div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> run</span><span><kbd>esc</kbd> close</span><span id="pal-note"></span></div></div></div>
+<div class="veil" id="veil" hidden><div class="pal" role="dialog" aria-label="Command palette"><div class="pal-scope" id="pal-scope" hidden></div><input id="pal-q" placeholder="A project and an action, a filter, or anything to find: dung stop, paused, to do…" autocomplete="off" spellcheck="false"><ul id="pal-res"></ul><div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> run</span><span><kbd>esc</kbd> close</span><span id="pal-note"></span></div></div></div>
 <dialog id="iconview" aria-label="Project icon"><img class="iv-big" alt=""><div class="iv-foot"><b class="iv-name"></b><span class="iv-sizes" title="At the sizes Oberth shows it"><img alt="" width="40" height="40"><img alt="" width="32" height="32"><img alt="" width="16" height="16"></span></div></dialog>
+<script src="/sidebar.js"></script>
 <script src="/app.js"></script>
 <script src="/ideas.js"></script>
 </body>
