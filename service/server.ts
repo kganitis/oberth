@@ -541,6 +541,8 @@ export function createApp(deps: AppDeps) {
       .replace(new RegExp(`<a class="ver"([^>]*) data-page="${current}"`), `<a class="ver on"$1 data-page="${current}" aria-current="page"`);
     // a module that is off has no link (config.json "modules")
     for (const m of ['agenda', 'ideas', 'logbook', 'outside']) if (deps.ui?.modules[m] === false) nav = nav.replace(new RegExp(`\\s*<a class="nav[^"]*"[^>]* data-page="${m}"[\\s\\S]*?</a>`), '');
+    // Sessions are the assistant's: without one there is no such page
+    if (!assistant) nav = nav.replace(/\s*<a class="nav[^"]*"[^>]* data-page="sessions"[\s\S]*?<\/a>/, '');
     return html.replace('<!--sidebar-->', nav);
   }
 

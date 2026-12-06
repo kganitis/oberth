@@ -913,6 +913,13 @@ test('no assistant: no session state, its routes refuse, and a new idea opens in
   assert.equal((await s.post(`/api/ideas/${forProject.id}/start`, { brief: 'x' })).status, 409, 'nothing to start it in: mark it done');
 });
 
+test('no assistant: no Sessions link in the sidebar of any page', async () => {
+  const s = setup({ noAssistant: true, dashboardDir: new URL('../dashboard/', import.meta.url).pathname });
+  for (const page of ['/', '/logbook', '/about']) assert.ok(!(await s.call('GET', page)).body.includes('data-page="sessions"'), page);
+  const withOne = setup({ dashboardDir: new URL('../dashboard/', import.meta.url).pathname });
+  assert.ok((await withOne.call('GET', '/logbook')).body.includes('data-page="sessions"'));
+});
+
 test('modules that are off: their routes and sidebar links go, asks are refused rather than lost', async () => {
   const s = setup({ modules: { agenda: false, ideas: false, logbook: false }, dashboardDir: makeTree({ 'index.html': '<html><head></head><body><!--sidebar--></body></html>', 'sidebar.html': '<nav><a class="nav" href="/#agenda" id="nav-agenda" data-page="agenda">Agenda</a><a class="nav" href="/#ideas" data-page="ideas">Ideas</a><a class="nav" href="/logbook" data-page="logbook">Logbook</a><a class="nav" href="/about" data-page="about">About</a></nav>', 'logbook.html': '' }) });
   const page = (await s.call('GET', '/')).body;
