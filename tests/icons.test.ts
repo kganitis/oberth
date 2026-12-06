@@ -91,3 +91,13 @@ test('an icon link through a symlink that leaves the folder is ignored', async (
   symlinkSync(join(root, 'outside'), join(root, 'proj/link'));
   assert.equal(resolveIcon(P(join(root, 'proj'), 'zzz'), bundled).type, 'letter');
 });
+
+test("Oberth's own row shows its everyday mark, over the letter; your own icon still beats it", () => {
+  const me = { ...P(makeTree({ 'a.txt': '' }), 'oberth', 'Oberth'), starter: { type: 'oberth-demo' } } as Project;
+  const icon = resolveIcon(me, none);
+  assert.equal(icon.type, 'file');
+  assert.match(icon.type === 'file' ? icon.path : '', /dashboard\/logo\.svg$/);
+  assert.equal(readIcon(icon).mime, 'image/svg+xml');
+  const mine = makeTree({ 'oberth.svg': '<svg>mine</svg>' });
+  assert.deepEqual(resolveIcon(me, mine), { type: 'bundled', path: join(mine, 'oberth.svg') });
+});

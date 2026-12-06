@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { extname, join, sep } from 'node:path';
+import { dirname, extname, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Project } from './types.ts';
 
 export type IconSource =
@@ -13,6 +14,9 @@ const CANDIDATES = [
 ];
 const MIME: Record<string, string> = { '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const COLORS = ['#5b3cc4', '#127a57', '#d23a6e', '#2563eb', '#b45309', '#0f766e', '#7c2d12', '#4b5563'];
+
+/** Oberth's everyday mark, for its own row: the one the Logbook and Ideas show for it. */
+const OWN_LOGO = join(dirname(fileURLToPath(import.meta.url)), '..', 'dashboard', 'logo.svg');
 
 const fileIcon = (path: string): IconSource => ({ type: 'file', path, mime: MIME[extname(path).toLowerCase()] ?? 'application/octet-stream' });
 
@@ -44,6 +48,7 @@ export function resolveIcon(p: Project, iconsDirs: string | string[]): IconSourc
     const bundled = join(dir, `${p.id}.svg`);
     if (existsSync(bundled)) return { type: 'bundled', path: bundled };
   }
+  if (p.starter?.type === 'oberth-demo' && existsSync(OWN_LOGO)) return fileIcon(OWN_LOGO);
   for (const c of CANDIDATES) if (existsSync(join(p.dir, c))) return fileIcon(join(p.dir, c));
   const linked = linkedIcon(p.dir);
   if (linked) return fileIcon(linked);
