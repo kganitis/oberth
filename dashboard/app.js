@@ -1608,7 +1608,7 @@ const WHATS_NEW = { id: '2026-12-06', items: [
   ['Launch shows each step', 'Installing and starting in blue, with the newest output line on the row, then the address in green, or what went wrong in red.'],
   ['The sidebar, reordered', 'Sessions, Out in the world and Settings are new pages; the status of Oberth and your last backup sit at its foot, and About behind the version.'],
   ['Faster by keyboard', '⌘K on an open project lists just its actions; hold Space to peek at a project; G then a letter changes page; ? lists them all.'],
-  ['Later, your way', 'Put an Agenda item off for an hour, until tomorrow or Monday, until it changes, or until it gets worse.'],
+  ['Later for a set time, or until it changes', 'Put an Agenda item off for an hour, until tomorrow or Monday, until it changes, or until it gets worse.'],
 ] };
 function showWhatsNew() {
   if (store.get('seen-new') === WHATS_NEW.id || !$('#firstrun').hidden) { store.set('seen-new', WHATS_NEW.id); return; }
@@ -1639,7 +1639,7 @@ function sessionsHtml() {
   const sec = (title, sub, rows, calm) => `<div class="lsheet"><h2>${title}${sub ? `<span class="gsub">${sub}</span>` : ''}</h2>${rows.length ? rows.join('') : `<p class="calm">${calm}</p>`}</div>`;
   return sec('Waiting for your answer', '', waiting.map((it) => { const p = projects.find((x) => x.id === it.projectId); return p ? srow(p, esc(it.title), it.since ? timeHtml(it.since, true) : '', `<button class="btn go" data-ag="open">Answer</button>`, ` data-agkey="${esc(it.key)}"`) : ''; }).filter(Boolean), 'No session is waiting for you.')
     + sec('Working now', '', working.map((p) => srow(p, `<span class="pulse"></span>${esc(p.assistant.title)}`, timeHtml(p.assistant.at, true), open)), `${esc(AI?.label ?? 'The assistant')} isn't working in any project right now.`)
-    + sec('Recent', 'the newest session of each project', mine.map((p) => srow(p, `<code>${esc(p.assistant.title)}</code>${p.assistant.others ? `, and ${say(p.assistant.others)} more session${p.assistant.others === 1 ? '' : 's'}` : ''}`, timeHtml(p.assistant.at, true), `${open}${AI?.can.openNew ? '<button class="btn quiet" data-act="resume">Resume with a recap</button>' : ''}`)), 'No project has a session yet. Start one from a project\'s row or drawer.');
+    + sec('Recent', 'the newest session of each project', mine.map((p) => srow(p, `<span class="stitle">${esc(p.assistant.title)}</span>${p.assistant.others ? `, and ${say(p.assistant.others)} more session${p.assistant.others === 1 ? '' : 's'}` : ''}`, timeHtml(p.assistant.at, true), `${open}${AI?.can.openNew ? '<button class="btn quiet" data-act="resume">Resume with a recap</button>' : ''}`)), 'No project has a session yet. Start one from a project\'s row or drawer.');
 }
 const worldFacts = new Map(); // id → { at, a }: the Overview's facts, for the cards
 let worldLoading = false;

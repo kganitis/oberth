@@ -23,7 +23,9 @@ const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((
 
 test('contrast: the text tokens meet 4.5:1 on the grounds they sit on, in light and dark', () => {
   const pairs: [string, string][] = [['muted', 'card'], ['muted', 'bg'], ['muted', 'hover'], ['quiet', 'card'], ['chip-text', 'chip'], ['d', 'card'], ['blue', 'u-bg'], ['blue', 'card'],
-    ['warm', 'warm-bg'], ['claude', 'claude-bg'], ['red', 'red-bg'], ['red', 'card'], ['green-text', 'card'], ['icon', 'card']];
+    ['warm', 'warm-bg'], ['claude', 'claude-bg'], ['red', 'red-bg'], ['red', 'card'], ['green-text', 'card'], ['icon', 'card'],
+    // quiet facts also sit on the page, hovered and selected rows (u-bg is as dark), chips and menus; the live launch control
+    ['quiet', 'bg'], ['quiet', 'hover'], ['quiet', 'chip'], ['quiet', 'u-bg'], ['muted', 'chip'], ['green-text', 'green-bg']];
   for (const [mode, t] of Object.entries(tokens())) {
     for (const [fg, bg] of pairs) {
       const r = ratio(t[fg], t[bg]);
@@ -104,4 +106,20 @@ test('wording: what comes back from Later reads forward, today and tomorrow by t
   assert.equal(backWhen(at(1, 9)), 'tomorrow at 09:00');
   assert.match(backWhen(at(3, 9)), /^on [A-Z][a-z]+day at 09:00$/);
   assert.match(backWhen(at(20, 9)), /^on [A-Z][a-z]+day, /);
+});
+
+test('layout: folding the sidebar hides only its own labels, and a narrow window keeps a way to About', () => {
+  assert.doesNotMatch(css, /\.shell:has\(\.body\.open\) \.lbl\b/, 'a bare .lbl would hide labels elsewhere on the page');
+  assert.match(css, /\.shell:has\(\.body\.open\) \.side \.lbl/);
+  const narrow = css.slice(css.indexOf('@media (max-width: 860px) {\n  .side .gap'));
+  assert.match(narrow, /\.sfoot \.ver::after \{ content: "About"/);
+  assert.doesNotMatch(narrow.slice(0, narrow.indexOf('\n}\n')), /\.sfoot[^{]*\{[^}]*display: none/, 'the footer stays, as the About link');
+});
+
+test('type: monospace only for machine strings, not commit subjects, session titles or the assistant\'s brief', () => {
+  for (const sel of ['.rcard .msg', '.srow .sub .stitle', '.askbox pre']) {
+    const at = css.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0, sel);
+    assert.doesNotMatch(css.slice(at, css.indexOf('}', at)), /var\(--mono\)/, `${sel} is prose`);
+  }
 });

@@ -32,7 +32,8 @@
     // reachable says nothing; only a service that doesn't answer is worth a line
     if (down) lines.push('<div class="ln bad"><span class="bdot"></span><span>Can\'t reach the Oberth service</span></div>');
     if (st) {
-      lines.push(`<div class="ln">${I_MEM}<span title="Memory of the dev servers Oberth started">${st.serving ? `${cap(say(st.serving))} server${st.serving === 1 ? ' uses' : 's use'} <b>${st.memory ? size(st.memory) : 'some memory'}</b>` : 'Nothing is running'}</span></div>`);
+      // only while something runs: the Now column already says when nothing does
+      if (st.serving) lines.push(`<div class="ln">${I_MEM}<span title="Memory of the dev servers Oberth started">${cap(say(st.serving))} server${st.serving === 1 ? ' uses' : 's use'} <b>${st.memory ? size(st.memory) : 'some memory'}</b></span></div>`);
       if (st.backup) lines.push(`<div class="ln${st.backup.ok ? '' : ' warn'}">${I_BACKUP}<span title="From the backup log">${st.backup.at ? `${st.backup.ok ? 'Backed up' : 'Last clean backup'} ${when(st.backup.at)}` : 'No clean backup in the log'}</span></div>`);
     }
     const html = lines.join('');
