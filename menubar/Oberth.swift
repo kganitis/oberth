@@ -377,7 +377,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     return mi
   }
 
-  /// A running (or starting) project: its row opens a submenu of what can be done with it.
+  /// A running (or starting) project. One serving a page opens it with one click; holding ⌥ turns its row into the same
+  /// row with a submenu of what can be done with it (Stop, its output, the editor). Anything else opens the submenu.
   func runningRow(_ p: ProjectView) {
     let errs = p.errors ?? 0
     let detail: String
@@ -386,8 +387,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     else { detail = "\(p.status)…" }
     let ai = setup.assistant
     let working = p.assistant?.working == true
-    let row = add(p.name, icon: icons[p.id], detail: working && errs == 0 ? "\(detail) · \(ai?.label ?? "assistant") working" : detail,
-                  detailColor: errs > 0 ? .systemRed : working ? .systemOrange : .secondaryLabelColor)
+    let rowDetail = working && errs == 0 ? "\(detail) · \(ai?.label ?? "assistant") working" : detail
+    let rowColor: NSColor = errs > 0 ? .systemRed : working ? .systemOrange : .secondaryLabelColor
+    let page = p.status == "running" && p.kind != "window" && p.mode == "local" ? p.url.map { p.page($0) } : nil
+    if let page = page {
+      let open = add(p.name, icon: icons[p.id], detail: rowDetail, detailColor: rowColor) { openInBrowser(page) }
+      open.toolTip = "Opens it in \(browserName == "default" ? "the browser" : browserName). Hold ⌥ for Stop, its output and the rest."
+    }
+    // with a page: the ⌥ alternate, directly after the row it replaces; without one: the row itself
+    let row = add(p.name, icon: icons[p.id], detail: rowDetail, detailColor: rowColor, alternate: page == nil ? nil : .option)
     row.isEnabled = true
     row.toolTip = p.about?.description
     let sub = NSMenu()
