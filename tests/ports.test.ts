@@ -74,3 +74,25 @@ test('keepWebListeners drops listeners that do not serve pages (debugger, raw TC
   assert.equal(kept.has('q'), false);
   closers.forEach((c) => c());
 });
+
+test('a port that accepts and never answers costs at most the probe limit, and is remembered for a minute', async () => {
+  const { keepWebListeners, foreignUrl } = await import('../service/ports.ts');
+  const net = await import('node:net');
+  const sockets: import('node:net').Socket[] = [];
+  // like workerd's inspector port: takes the connection, says nothing
+  const silent = await new Promise<{ port: number; close: () => void }>((r) => {
+    const s = net.createServer((c) => { sockets.push(c); }).listen(0, '127.0.0.1', () => r({ port: (s.address() as any).port, close: () => { sockets.forEach((c) => c.destroy()); s.close(); } }));
+  });
+  const m = new Map([['p', [L(4242, '/a', 4242, silent.port)]], ['q', [L(4243, '/b', 4243, silent.port)]]]);
+  let t = Date.now();
+  const kept = await keepWebListeners(m);
+  assert.equal(kept.size, 0);
+  assert.ok(Date.now() - t < 1500, `took ${Date.now() - t} ms; the two projects are asked at once, each within the limit`);
+  t = Date.now();
+  await keepWebListeners(m);
+  assert.ok(Date.now() - t < 50, 'asked again within the minute: remembered');
+  t = Date.now();
+  assert.equal(await foreignUrl([L(4244, '/c', 4244, silent.port)]), `http://localhost:${silent.port}/`);
+  assert.ok(Date.now() - t < 1500);
+  silent.close();
+});
