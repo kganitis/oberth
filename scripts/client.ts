@@ -67,13 +67,8 @@ const enc = encodeURIComponent;
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** id or path → the discovered project, or an explanation of why there is none. */
-/**
- * A project from an id or a folder (this one when left out). With worktrees (launch, stop, output, check), also a git
- * worktree of a project, by its id (<project>~<folder>) or by a folder inside it, so an agent in a worktree session
- * runs its own copy.
- */
-export async function resolveProject(ctx: Ctx, arg: string | undefined, o: { worktrees?: boolean } = {}): Promise<any> {
-  const list: any[] = await ctx.api.get(o.worktrees ? '/api/projects?worktrees=1' : '/api/projects');
+export async function resolveProject(ctx: Ctx, arg: string | undefined): Promise<any> {
+  const list: any[] = await ctx.api.get('/api/projects');
   if (arg && !/[/~.]/.test(arg[0]) && list.some((p) => p.id === arg)) return list.find((p) => p.id === arg);
   const roots = ctx.roots ?? config.roots;
   const where = roots.map(rootLabel).join(' or ');
@@ -81,13 +76,6 @@ export async function resolveProject(ctx: Ctx, arg: string | undefined, o: { wor
   let real: string;
   try { real = realpathSync(abs); } catch {
     throw new OberthError(arg && !/[/~.]/.test(arg[0]) ? `No project with the id "${arg}", and no folder by that name either.` : `No such folder: ${abs}`);
-  }
-  if (o.worktrees) {
-    // the deepest worktree folder holding this one: a worktree often lies inside its project's folder
-    const wts: { id: string; dir: string }[] = await ctx.api.get('/api/worktrees').catch(() => []);
-    const w = wts.filter((x) => real === x.dir || real.startsWith(x.dir + '/')).sort((a, b) => b.dir.length - a.dir.length)[0];
-    const hit = w && list.find((p) => p.id === w.id);
-    if (hit) return hit;
   }
   const found = rootOf(roots, real);
   if (!found) throw new OberthError(`${abs} is not inside ${where}, so Oberth doesn't look at it. Name a project (an id from the project list, or its folder).`);
@@ -193,8 +181,6 @@ export async function show(ctx: Ctx, arg?: string): Promise<string> {
     ['opens at', st.openPort ? `its own port${set}` : undefined],
     ['live site', info.liveUrl && info.liveUrl + (st.liveUrl ? set : ' (found by Oberth)')], ['stack', (f.stack ?? []).join(', ')], ['ships to', f.deploy],
     ['hidden', p.hidden || undefined], ['pinned', p.pinned || undefined],
-    // its git worktrees, by the id launch, stop and output take
-    ['worktrees', p.worktrees?.length ? p.worktrees.map((w: any) => `${w.id} (${w.status}${w.url ? ` at ${whereAt(w, w.url)}` : ''})`).join(', ') : undefined],
     ['description', a.description], ['about status', a.status], ['released', a.released ? a.releasedWhere ?? 'yes' : undefined], ['next', a.notes],
   ];
   const o = about.outside;
@@ -341,7 +327,7 @@ const settledNow = (p: any) => p.status === 'running' || p.status === 'failed' |
 async function waitSettled(ctx: Ctx, id: string, start: any): Promise<any> {
   let now = start;
   for (let waited = 0; waited < 180_000; waited += 1000) {
-    now = (await ctx.api.get(start.worktreeOf ? '/api/projects?worktrees=1' : '/api/projects')).find((x: any) => x.id === id) ?? now;
+    now = (await ctx.api.get('/api/projects')).find((x: any) => x.id === id) ?? now;
     if (settledNow(now)) break;
     await (ctx.sleep ?? sleepMs)(1000);
   }
@@ -365,7 +351,7 @@ async function failureReport(ctx: Ctx, now: any): Promise<string[]> {
 
 /** Is it discovered as the right thing, does it start, does it serve a page? Launches without opening the browser and stops it again. */
 export async function check(ctx: Ctx, arg: string | undefined, say: (line: string) => void): Promise<{ ok: boolean }> {
-  const p = await resolveProject(ctx, arg, { worktrees: true });
+  const p = await resolveProject(ctx, arg);
   const id = enc(p.id);
   const info = await ctx.api.get(`/api/projects/${id}/info`);
   const problems: string[] = [];
@@ -395,8 +381,7 @@ export async function check(ctx: Ctx, arg: string | undefined, say: (line: strin
     }
     if (!wasRunning) { await ctx.api.post(`/api/projects/${id}/stop`, {}); say('Stopped it again.'); }
   }
-  // a worktree's About is its project's
-  const miss = p.worktreeOf ? [] : missingAbout(p.about);
+  const miss = missingAbout(p.about);
   if (miss.length) problems.push(`About is missing: ${miss.join(', ')}`);
   if (problems.length) { say(`\nProblems:\n- ${problems.join('\n- ')}`); return { ok: false }; }
   say('Integrated correctly.');
@@ -405,7 +390,7 @@ export async function check(ctx: Ctx, arg: string | undefined, say: (line: strin
 
 /** Starts the dev server (no browser unless asked) and waits until it serves, or says why it didn't. */
 export async function launch(ctx: Ctx, arg: string | undefined, opts: { open?: boolean } = {}): Promise<string> {
-  const p = await resolveProject(ctx, arg, { worktrees: true });
+  const p = await resolveProject(ctx, arg);
   if (p.kind === 'library') throw new OberthError(`${p.name} has no dev server, so there is nothing to launch.`, 1);
   if (p.foreign.length) return `${p.name} is already running, started outside Oberth${p.foreignUrl ? `, at ${whereAt(p, p.foreignUrl)}` : ''}.`;
   if (p.status === 'running') return `${p.name} is already running${p.url ? ` at ${whereAt(p, p.url)}` : ''}.`;
@@ -421,7 +406,7 @@ export async function launch(ctx: Ctx, arg: string | undefined, opts: { open?: b
 }
 
 export async function stop(ctx: Ctx, arg?: string): Promise<string> {
-  const p = await resolveProject(ctx, arg, { worktrees: true });
+  const p = await resolveProject(ctx, arg);
   if (p.foreign.length) return `${p.name} is running outside Oberth${p.foreignUrl ? ` at ${p.foreignUrl}` : ''}, so Oberth leaves it alone. The owner can stop it from the dashboard.`;
   if (p.status === 'stopped' || p.status === 'failed') return `${p.name} wasn't running.`;
   await ctx.api.post(`/api/projects/${enc(p.id)}/stop`, {});
@@ -430,7 +415,7 @@ export async function stop(ctx: Ctx, arg?: string): Promise<string> {
 
 /** The dev server's latest output, without colour codes, after the error groups Oberth counted in it. */
 export async function output(ctx: Ctx, arg: string | undefined, lines = 60, previous = false): Promise<string> {
-  const p = await resolveProject(ctx, arg, { worktrees: true });
+  const p = await resolveProject(ctx, arg);
   if (p.kind === 'library') throw new OberthError(`${p.name} has no dev server, so there is no output.`, 1);
   const n = Math.min(Math.max(Math.round(lines) || 60, 1), 400);
   if (previous) {

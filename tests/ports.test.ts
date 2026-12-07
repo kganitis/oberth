@@ -103,12 +103,3 @@ test('a port that accepts and never answers costs at most the probe limit, and i
   assert.ok(Date.now() - t < 1500);
   silent.close();
 });
-
-test('matchForeign gives a server to the deepest folder: a worktree inside its project is its own', () => {
-  const app = { id: 'app', dir: '/dev/app' } as any, wt = { id: 'app~w', dir: '/dev/app/.claude/worktrees/w' } as any;
-  const m = matchForeign([
-    { pid: 1, pgid: 1, port: 5173, cwd: '/dev/app' },
-    { pid: 2, pgid: 2, port: 5174, cwd: '/dev/app/.claude/worktrees/w/web' },
-  ], [app, wt], new Set(), 0);
-  assert.deepEqual([...m].map(([id, ls]) => [id, ls.map((l) => l.port)]), [['app', [5173]], ['app~w', [5174]]]);
-});

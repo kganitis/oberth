@@ -12,8 +12,6 @@ const proj = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: i
 /** A service with the given routes; records POSTs. Unknown routes answer like the real one does. */
 function fakeApi(routes: Record<string, unknown | (() => unknown)>, posts: [string, unknown][] = []): Api {
   const get = async (path: string) => {
-    // the list with its worktrees answers like the list when a test doesn't give it
-    if (!(path in routes) && path.split('?')[0] in routes) path = path.split('?')[0];
     if (!(path in routes)) throw new OberthError(`${path}: not found`);
     const r = routes[path];
     return typeof r === 'function' ? (r as () => unknown)() : r;
@@ -38,26 +36,6 @@ test('a project is found by id, by its folder, from inside it, and in a group', 
   assert.equal((await resolveProject(ctx(api, join(root, 'app/.claude/worktrees/w')), undefined)).id, 'app');
   assert.equal((await resolveProject(ctx(api), join(root, 'group/sub'))).id, 'group__sub');
   assert.equal((await resolveProject(ctx(api, join(root, 'group')), 'sub')).id, 'group__sub');
-});
-
-test('a worktree is found by its id, and from a folder inside it, for launch, stop, output and check only', async () => {
-  const { root, ctx } = devTree();
-  const wt = proj('app~w', { worktreeOf: 'app', name: 'app (w)' });
-  const api = fakeApi({
-    '/api/projects': [proj('app')], '/api/projects?worktrees=1': [proj('app'), wt],
-    '/api/worktrees': [{ id: 'app~w', projectId: 'app', dir: join(root, 'app/.claude/worktrees/w') }],
-  });
-  const inside = join(root, 'app/.claude/worktrees/w');
-  mkdirSync(join(inside, 'src'), { recursive: true });
-  assert.equal((await resolveProject(ctx(api, join(inside, 'src')), undefined, { worktrees: true })).id, 'app~w');
-  assert.equal((await resolveProject(ctx(api), 'app~w', { worktrees: true })).id, 'app~w');
-  // without worktrees (the About, asks, settings), a folder in one is its project
-  assert.equal((await resolveProject(ctx(api, inside), undefined)).id, 'app');
-  assert.equal((await resolveProject(ctx(api, join(root, 'app')), undefined, { worktrees: true })).id, 'app');
-  const posts: [string, unknown][] = [];
-  const running = fakeApi({ '/api/projects?worktrees=1': [proj('app'), { ...wt, status: 'running', url: 'http://localhost:5174/' }], '/api/worktrees': [] }, posts);
-  assert.equal(await stop(ctx(running, inside), 'app~w'), 'Stopped app (w).');
-  assert.deepEqual(posts, [['/api/projects/app~w/stop', {}]]);
 });
 
 test('no project explains why: a root itself, outside every root, left out on purpose, unknown id', async () => {

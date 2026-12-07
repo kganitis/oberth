@@ -23,9 +23,6 @@ export interface Project {
   liveUrl?: string;
   /** the stable address's name from .oberth.json (tune-picker → http://tune-picker.localhost:7700) */
   host?: string;
-  /** a git worktree of a listed project (worktrees.ts): that project's id, and the worktree's branch */
-  worktreeOf?: string;
-  branch?: string;
 }
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 /** The package manager a project installs and runs scripts with. */

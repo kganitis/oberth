@@ -21,7 +21,7 @@ Guidance for coding agents working in this repository. People start with `README
 | Area | Files |
 |---|---|
 | Wiring and config | `service/main.ts` (the only place real dependencies are built), `service/config.ts` |
-| Projects | `service/discover.ts` (roots, two levels deep), `service/worktrees.ts` (their git worktrees), `service/launchers.ts` (one module per stack), `service/commands.ts` (run plans) |
+| Projects | `service/discover.ts` (roots, two levels deep), `service/launchers.ts` (one module per stack), `service/commands.ts` (run plans) |
 | Running | `service/runner.ts`, `service/readiness.ts`, `service/ports.ts`, `service/conflicts.ts`, `service/preflight.ts`, `service/scripts.ts` |
 | HTTP | `service/server.ts` (API and pages), `service/auth.ts` (Host, Origin, token), `service/proxy.ts` (stable addresses) |
 | What it remembers | `service/about.ts`, `service/agenda.ts`, `service/activity.ts`, `service/logbook.ts`, `service/week.ts`, `service/review.ts`, `service/recall.ts` (search), `service/searchindex.ts` (its index), `service/ideas.ts`, `service/outside.ts`, `service/recap.ts` |
