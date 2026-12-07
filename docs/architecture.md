@@ -41,7 +41,7 @@ Each run is a detached process group. `terminate()` sends SIGTERM, waits up to 5
 
 ### Pre-flight
 
-`preflight.ts` says, before a launch, what would make it fail: dependencies that don't match the lockfile (by content, not timestamps), a Node version that `.nvmrc`, `.node-version` or `engines.node` rules out, a program the launch needs that isn't on its PATH, Python packages missing from the project's own virtual environment, and a port the project names that something else holds. Findings show grey on the row and in full on the Settings tab. Launches are never blocked by them; an out-of-date dependency only makes Launch install first.
+`preflight.ts` says, before a launch, what would make it fail: dependencies that don't match the lockfile (by content, not timestamps), a Node version that `.nvmrc`, `.node-version` or `engines.node` rules out, a program the launch needs that isn't on its PATH (`docker` too, for a shell command that runs it), Docker not running for a launch that runs docker, Python packages missing from the project's own virtual environment, and a port the project names that something else holds. Findings show grey on the row and in full on the Settings tab. Launches are never blocked by them; an out-of-date dependency only makes Launch install first, and Docker not running makes Launch start Docker Desktop (`docker.ts`: the runner waits up to 2 minutes for `docker info` before spawning a step that runs docker, then the usual ready timeout starts).
 
 ### Stable addresses
 

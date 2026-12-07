@@ -206,3 +206,20 @@ test('python: a launch from the project venv is checked against its requirements
   // a launch with the system python is not a venv launch
   assert.equal(readFacts(proj({ type: 'serve-py' }, { dir: join(root, 'py') }), env).py, undefined);
 });
+
+test('readFacts: a .oberth.json command that runs docker needs docker on the PATH, and a running daemon', () => {
+  const root = makeTree({ 'bin/docker': '#!/bin/sh\n', 'p/': '' });
+  chmodSync(join(root, 'bin/docker'), 0o755);
+  const p = proj({ type: 'override', argv: ['bash', '-c', 'exec docker compose up --build'] }, { dir: join(root, 'p') });
+  const env = { pathEnv: `${join(root, 'bin')}:/bin:/usr/bin`, listeners: [], projects: [p], managed: new Map<number, string>() };
+  assert.equal(readFacts(p, { ...env, docker: () => false }).dockerDown, true);
+  assert.deepEqual(checks(p, readFacts(p, { ...env, docker: () => false })), ['docker']);
+  assert.match(preflight(p, readFacts(p, { ...env, docker: () => false }))[0].text, /Launch starts Docker Desktop/);
+  assert.equal(readFacts(p, { ...env, docker: () => true }).dockerDown, undefined);
+  assert.equal(readFacts(p, env).dockerDown, undefined, 'not checked without a docker probe');
+  const none = readFacts(p, { ...env, pathEnv: '/bin:/usr/bin', docker: () => false });
+  assert.deepEqual(none.missing, { program: 'docker', relative: false });
+  assert.equal(none.dockerDown, undefined);
+  const echo = proj({ type: 'override', argv: ['bash', '-c', 'echo docker && npm run dev'] }, { dir: join(root, 'p') });
+  assert.equal(readFacts(echo, { ...env, pathEnv: '/bin:/usr/bin', docker: () => false }).missing, undefined);
+});

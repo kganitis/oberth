@@ -214,3 +214,50 @@ test("errors in the server's output are counted for the run, and reset on the ne
   assert.equal(r.errors('a')!.count, 0);
   await r.stop('a');
 });
+
+// A step that runs docker (as far as usesDocker can tell) but never does: `|| docker ps` after true, then the fake server.
+const dockerStep = { argv: ['bash', '-c', 'true || docker ps; exec "$NODE_BIN" "$FAKE_SERVER"'] };
+const dockerPlan = () => plan({ NODE_BIN: node, FAKE_SERVER: FAKE }, { steps: [dockerStep] });
+
+test('a docker step waits for Docker first, with its output in the log; non-docker steps never ask', async () => {
+  const asked: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((res) => { release = res; });
+  const { r, ready } = mk({ ensureDocker: async (_env, write) => { asked.push('docker'); write('starting Docker Desktop…\n'); await gate; write('Docker is up.\n'); return undefined; } });
+  r.start('a', dockerPlan(), 'local');
+  await sleep(300);
+  assert.equal(r.state('a').status, 'starting');
+  assert.equal(r.state('a').pid, undefined, 'nothing spawned while Docker starts');
+  release();
+  await until(() => r.state('a').status === 'running');
+  assert.equal(ready.length, 1);
+  assert.match(readFileSync(r.logPath('a'), 'utf8'), /starting Docker Desktop…\nDocker is up\.\n/);
+  await r.stop('a');
+  r.start('b', plan(), 'local');
+  await until(() => r.state('b').status === 'running');
+  assert.deepEqual(asked, ['docker']);
+  await r.stop('b');
+});
+
+test('Docker not coming up fails the launch with its message', async () => {
+  const { r, ready } = mk({ ensureDocker: async () => 'Docker Desktop did not start within 120s' });
+  r.start('a', dockerPlan(), 'local');
+  await until(() => r.state('a').status === 'failed');
+  assert.match(r.state('a').error ?? '', /did not start within 120s/);
+  assert.equal(ready.length, 0);
+});
+
+test('stopping while Docker starts ends the launch; nothing is spawned afterwards', async () => {
+  let release!: (v: undefined) => void;
+  let cancelled: () => boolean = () => false;
+  const { r } = mk({ ensureDocker: (_env, _write, c) => { cancelled = c; return new Promise((res) => { release = res; }); } });
+  r.start('a', dockerPlan(), 'local');
+  await sleep(100);
+  await r.stop('a');
+  assert.equal(r.state('a').status, 'stopped');
+  assert.equal(cancelled(), true);
+  release(undefined);
+  await sleep(300);
+  assert.equal(r.state('a').status, 'stopped');
+  assert.equal(r.state('a').pid, undefined);
+});

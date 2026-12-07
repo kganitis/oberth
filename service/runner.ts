@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
 import { join } from 'node:path';
+import { ensureDocker, usesDocker } from './docker.ts';
 import { ErrorTracker } from './errors.ts';
 import { foreignUrl, listListeners } from './ports.ts';
 import { findPageUrlDetail, probe } from './readiness.ts';
@@ -18,6 +19,12 @@ export interface RunnerOptions {
   /** after this long without a URL in the output, look for ports the run's process group listens on */
   portFallbackMs?: number;
   listeners?: () => Promise<Listener[]>;
+  /**
+   * Before a step that runs docker: start Docker Desktop if its daemon isn't up, and wait for it (docker.ts). Gives an
+   * error message to fail the launch with. Its wait has its own budget (2 minutes): readyTimeoutMs starts once the step
+   * is spawned. Tests pass fakes.
+   */
+  ensureDocker?: (env: Record<string, string>, write: (text: string) => void, cancelled: () => boolean) => Promise<string | undefined>;
 }
 
 interface Run {
@@ -40,7 +47,7 @@ export class Runner {
   private opts: Required<RunnerOptions>;
 
   constructor(opts: RunnerOptions) {
-    this.opts = { onStatus: () => {}, readyTimeoutMs: 60_000, windowGraceMs: 3000, weakGraceMs: 3000, portFallbackMs: 5000, listeners: listListeners, ...opts };
+    this.opts = { onStatus: () => {}, readyTimeoutMs: 60_000, windowGraceMs: 3000, weakGraceMs: 3000, portFallbackMs: 5000, listeners: listListeners, ensureDocker: (env, write, cancelled) => ensureDocker(env, write, cancelled), ...opts };
     mkdirSync(opts.logDir, { recursive: true });
   }
 
@@ -99,9 +106,23 @@ export class Runner {
 
   private step(run: Run, plan: RunPlan, i: number, log: WriteStream): void {
     const step = plan.steps[i];
-    const last = i === plan.steps.length - 1;
     run.state.status = step.label === 'install' ? 'installing' : 'starting';
     run.state.command = step.argv.join(' ');
+    if (!usesDocker(step.argv)) { this.spawnStep(run, plan, i, log); return; }
+    // a docker step waits for Docker Desktop first; stopping meanwhile ends the wait
+    const write = (text: string) => { if (!run.stopping) log.write(text); };
+    this.opts.ensureDocker(plan.env, write, () => run.stopping)
+      .catch((e: Error) => `could not check Docker: ${e.message}`)
+      .then((error) => {
+        if (run.stopping) return;
+        if (error) { log.end(); this.fail(run, error); return; }
+        this.spawnStep(run, plan, i, log);
+      });
+  }
+
+  private spawnStep(run: Run, plan: RunPlan, i: number, log: WriteStream): void {
+    const step = plan.steps[i];
+    const last = i === plan.steps.length - 1;
     const [cmd, ...args] = step.argv;
     const child = spawn(cmd, args, { cwd: plan.cwd, env: plan.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     run.child = child;

@@ -4,10 +4,11 @@ import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync 
 import { execFileSync } from 'node:child_process';
 import { isAbsolute, join } from 'node:path';
 import { findHolder } from './conflicts.ts';
+import { usesDocker } from './docker.ts';
 import { launcherOf } from './launchers.ts';
 import { pmOf, type Listener, type PackageManager, type Project } from './types.ts';
 
-export type Check = 'deps' | 'pydeps' | 'node' | 'tool' | 'port';
+export type Check = 'deps' | 'pydeps' | 'node' | 'tool' | 'port' | 'docker';
 /** short: a few words for the row; text: a sentence with the fix. */
 export interface Finding { check: Check; short: string; text: string }
 
@@ -26,6 +27,8 @@ export interface Facts {
   py?: { venv: string; file: 'requirements.txt' | 'pyproject.toml'; missing: string[] };
   /** the port the project names for itself, and who else listens there */
   port?: { port: number; holder: string };
+  /** the launch runs docker and the Docker daemon isn't answering (Launch starts Docker Desktop first) */
+  dockerDown?: true;
 }
 
 // ---- semver, just enough for engines.node ----
@@ -229,6 +232,7 @@ export function preflight(p: Project, f: Facts): Finding[] {
       ? { check: 'tool', short: `${program} missing`, text: `${program} doesn't exist in the project folder, and the launch runs it. Create it first (a virtual environment not set up yet?).` }
       : { check: 'tool', short: `${program} not found`, text: `${program} isn't on the PATH Oberth launches with (nvm's default Node, then /opt/homebrew/bin and the system folders). Install it, for example with Homebrew.` });
   }
+  if (f.dockerDown) out.push({ check: 'docker', short: 'Docker not running', text: "Docker isn't running. Launch starts Docker Desktop first and waits up to 2 minutes for it." });
   if (f.node && f.nodeWant) {
     const { source, value } = f.nodeWant;
     const ok = source === 'engines' ? satisfies(f.node, value) : matchesPrefix(f.node, value);
@@ -264,6 +268,13 @@ const readJson = (file: string): any => { try { return JSON.parse(readFileSync(f
 const readText = (file: string): string | undefined => { try { return readFileSync(file, 'utf8').trim().split('\n')[0]?.trim() || undefined; } catch { return undefined; } };
 const mtime = (file: string): number => { try { return statSync(file).mtimeMs; } catch { return 0; } };
 const executable = (file: string): boolean => { try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; } };
+
+const onPath = (prog: string, pathEnv: string): boolean => pathEnv.split(':').some((d) => d && executable(join(d, prog)));
+
+/** The command line of the launch's last step, for commands taken as they are (.oberth.json's command). */
+export function launchArgv(p: Project): string[] | undefined {
+  return p.starter.type === 'override' ? p.starter.argv : undefined;
+}
 
 /** The program the launch's last step runs (the one that would be missing). */
 export function programOf(p: Project): string | undefined {
@@ -316,6 +327,8 @@ export interface FactsEnv {
   projects: Project[];
   /** pgid → id of the projects Oberth launched */
   managed: Map<number, string>;
+  /** whether the Docker daemon answers (docker.ts dockerRunning); absent, Docker isn't checked */
+  docker?: () => boolean;
 }
 
 const depsCache = new Map<string, { key: string; drift: string[]; undeclared: string[] }>();
@@ -377,7 +390,13 @@ export function readFacts(p: Project, env: FactsEnv): Facts {
     if (prog.includes('/')) {
       const full = isAbsolute(prog) ? prog : join(p.dir, prog);
       if (!executable(full)) f.missing = { program: prog, relative: !isAbsolute(prog) };
-    } else if (!env.pathEnv.split(':').some((d) => d && executable(join(d, prog)))) f.missing = { program: prog, relative: false };
+    } else if (!onPath(prog, env.pathEnv)) f.missing = { program: prog, relative: false };
+  }
+  const last = launchArgv(p);
+  if (last && usesDocker(last)) {
+    // a shell script that runs docker: docker itself must be there too
+    if (!f.missing && !onPath('docker', env.pathEnv)) f.missing = { program: 'docker', relative: false };
+    else if (!f.missing && env.docker && !env.docker()) f.dockerDown = true;
   }
   const venv = venvOf(p, prog);
   if (venv && !f.missing) f.py = pyFacts(p.dir, venv);

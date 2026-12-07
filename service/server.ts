@@ -53,6 +53,8 @@ export interface AppDeps {
   saveProjectConfig?: (id: string, patch: SettingsPatch) => void;
   listeners: () => Promise<Listener[]>;
   pathEnv: string;
+  /** whether the Docker daemon answers, for the pre-flight check of launches that run docker; absent, it isn't checked */
+  dockerRunning?: () => boolean;
   freePort: () => Promise<number>;
   /** filters leftover listeners down to ones serving pages; tests pass identity */
   keepWeb?: (m: Map<string, Listener[]>) => Promise<Map<string, Listener[]>>;
@@ -261,7 +263,7 @@ export function createApp(deps: AppDeps) {
     const st = runner.state(p.id).status;
     if ((st !== 'stopped' && st !== 'failed') || foreign.length) return [];
     try {
-      return preflight(p, readFacts(p, { pathEnv: deps.pathEnv, node: deps.node, listeners, projects, managed: runner.managedByPgid() }));
+      return preflight(p, readFacts(p, { pathEnv: deps.pathEnv, node: deps.node, listeners, projects, managed: runner.managedByPgid(), docker: deps.dockerRunning }));
     } catch { return []; } // a check must never break the listing
   }
 
