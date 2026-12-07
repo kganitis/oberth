@@ -132,6 +132,8 @@ const sources: AgendaSources = {
   ...(on.backup ? { backup: () => readBackupStatus(config.backup.log) } : {}),
   ...(outside ? { outside: () => outside.items(), outsideError: () => outside.githubError() } : {}),
   ...(on.logbook ? { review: () => (reviewNow && !reviewSeen(config.stateDir, reviewNow.fingerprint) ? reviewNow : undefined) } : {}),
+  // servers that stopped answering their address (Runner.watch); runner is made below, before anything asks
+  stalled: () => withSelf<{ id: string; dir: string }>(projects(), self).flatMap((p) => { const st = runner.state(p.id); return st.status === 'running' && st.notRespondingSince ? [{ projectId: p.id, since: st.notRespondingSince }] : []; }),
 };
 const runner = new Runner({ logDir: config.logDir, onReady: (id, url) => app.onReady(id, url), onStatus: (id, st, from) => app.onStatus(id, st, from) });
 let proxyUp = false;

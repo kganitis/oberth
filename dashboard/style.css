@@ -267,6 +267,7 @@ button.launch:hover { background: var(--u-bg); }
 .nitem .badge svg { width: 15px; height: 15px; }
 .nitem.nrun { grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; }
 .nitem.nrun .sub { display: block; font-size: 12px; color: var(--quiet); }
+.nitem.nrun .sub.bad { color: var(--red); }
 .nitem.nrun.busy .sub { color: var(--blue); }
 .nitem.nrun.failed .sub { color: var(--red); }
 .nitem .launch { min-width: 0; }

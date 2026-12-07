@@ -20,7 +20,7 @@ export type AgendaAction =
   | { kind: 'background'; id: string; cwd: string }
   /** the project's newest assistant session, or a new one */
   | { kind: 'assistant' }
-  | { kind: 'tab'; tab: 'git' | 'about' }
+  | { kind: 'tab'; tab: 'git' | 'about' | 'output' }
   | { kind: 'backup-log' }
   /** an issue on GitHub or the project's own live site, stored by the outside-world checks (outside.ts) */
   | { kind: 'url'; url: string }
@@ -31,7 +31,7 @@ export interface AgendaItem {
   /** `session:<id>`, `ask:<id>`, `git:<project>:unpushed`, `backup`, `backup:snapshots`, `backup:restore` */
   key: string;
   level: 'needs' | 'look';
-  source: 'session' | 'ask' | 'git' | 'backup' | 'outside' | 'review';
+  source: 'session' | 'ask' | 'git' | 'backup' | 'outside' | 'review' | 'run';
   projectId?: string;
   /** the project's name, or what stands in for one */
   where: string;
@@ -76,6 +76,8 @@ export interface AgendaInputs {
   outside?: AgendaItem[];
   /** the pointer to last week's review (review.ts) */
   review?: AgendaItem;
+  /** running servers that stopped answering their address, since when (Runner.watch) */
+  stalled?: { projectId: string; since: number }[];
 }
 
 export interface BackgroundSession { sessionId: string; id?: string; name?: string; cwd: string; status?: string; lastAt?: number }
@@ -201,6 +203,11 @@ export function allItems(i: AgendaInputs, state: AgendaState, now: number): Agen
       key: `ask:${a.id}`, level: now - a.createdAt > THRESHOLDS.askOpen ? 'look' : 'needs', source: 'ask', projectId: p.id, where: p.name, title: a.text, detail: a.detail,
       since: a.createdAt, fingerprint: String(a.updatedAt), action: a.sessionId && known.has(a.sessionId) ? { kind: 'session', sessionId: a.sessionId } : i.assistant === false ? { kind: 'tab', tab: 'about' } : { kind: 'assistant' },
     });
+  }
+  for (const r of i.stalled ?? []) {
+    const p = visible.find((x) => x.id === r.projectId);
+    if (!p) continue;
+    items.push({ key: `run:${p.id}:stalled`, level: 'look', source: 'run', projectId: p.id, where: p.name, title: 'The dev server stopped answering', detail: 'It is still running, but its address has not answered for a few minutes. The output may say why; Stop and Launch starts it again.', since: r.since, fingerprint: String(r.since), action: { kind: 'tab', tab: 'output' } });
   }
   for (const p of visible) {
     const g = i.git.get(p.id);
@@ -387,6 +394,8 @@ export interface AgendaSources {
   outside?(): AgendaItem[];
   outsideError?(): string | undefined;
   review?(): AgendaItem | undefined;
+  /** running servers that stopped answering (Runner.watch) */
+  stalled?(): { projectId: string; since: number }[];
 }
 
 /** Whether each source could be read: if the app changes its format the list would otherwise just look clean. */
@@ -434,7 +443,7 @@ export class Agenda {
         const lastAt = sources.lastActive?.(a.cwd, sessionId, a.id);
         background.push({ sessionId, cwd: a.cwd, ...(a.id ? { id: a.id } : {}), ...(a.name ? { name: a.name } : {}), ...(a.status ? { status: a.status } : {}), ...(lastAt ? { lastAt } : {}) });
       }
-      return { scan, activityRead: activity === undefined ? undefined : activity !== null, sessions: scan.sessions, live, pending, status, background, canAttach: !!sources.canAttach, backup: sources.backup?.() ?? null, outside: sources.outside?.() ?? [], review: sources.review?.() };
+      return { scan, activityRead: activity === undefined ? undefined : activity !== null, sessions: scan.sessions, live, pending, status, background, canAttach: !!sources.canAttach, backup: sources.backup?.() ?? null, outside: sources.outside?.() ?? [], review: sources.review?.(), stalled: sources.stalled?.() ?? [] };
     })();
   }
 

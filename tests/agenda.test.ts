@@ -428,3 +428,10 @@ test('health says when the search index is broken, and leaves it out when there 
   assert.deepEqual((await view(() => false)).health.search, { ok: false });
   assert.deepEqual((await view(() => true)).health.search, { ok: true });
 });
+
+test('a server that stopped answering is worth a look, opening its output; hidden projects stay quiet', () => {
+  const a = build({ stalled: [{ projectId: 'app', since: NOW - 5 * MIN }, { projectId: 'quiet', since: NOW }] });
+  assert.equal(a.needs.length, 0);
+  assert.deepEqual(a.look.map((it) => [it.key, it.title, it.since, it.source]), [['run:app:stalled', 'The dev server stopped answering', NOW - 5 * MIN, 'run']]);
+  assert.deepEqual(a.look[0].action, { kind: 'tab', tab: 'output' });
+});

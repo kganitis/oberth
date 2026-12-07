@@ -40,6 +40,8 @@ export interface RunState {
   lanNote?: string;
   /** the step being run, as a display string */
   command?: string;
+  /** a running server that stopped answering its address: when the first of the missed checks was (Runner.watch) */
+  notRespondingSince?: number;
 }
 export interface RunStep { argv: string[]; label?: 'install' | 'build' }
 /** window: the server opens its own window, no page URL is expected. */

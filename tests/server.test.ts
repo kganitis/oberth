@@ -327,6 +327,26 @@ test('log ?from= returns only what was appended; a bad offset falls back to the 
   assert.equal(past.body, all.body);
 });
 
+test('log ?run=previous serves the run before this launch, with the token, and the list says when it ended', async () => {
+  const s = setup();
+  const auth = { 'X-Oberth-Token': TOKEN };
+  const list = async () => JSON.parse((await s.call('GET', '/api/projects')).body).find((p: any) => p.id === 'app');
+  assert.equal((await s.call('GET', '/api/projects/app/log?run=previous', auth)).status, 404);
+  assert.equal((await list()).previousRunAt, undefined);
+  await s.post('/api/projects/app/launch', { mode: 'local' });
+  await until(() => s.runner.state('app').status === 'running');
+  await s.post('/api/projects/app/stop', {});
+  await until(() => s.runner.state('app').status === 'stopped');
+  await s.post('/api/projects/app/launch', { mode: 'local' });
+  await until(() => s.runner.state('app').status === 'running');
+  assert.equal((await s.call('GET', '/api/projects/app/log?run=previous')).status, 403);
+  const prev = await s.call('GET', '/api/projects/app/log?run=previous', auth);
+  assert.equal(prev.status, 200);
+  assert.match(prev.body, /Local: http/);
+  assert.ok((await list()).previousRunAt > 0);
+  await s.post('/api/projects/app/stop', {});
+});
+
 test('info needs the token and describes stopped and running projects', async () => {
   const s = setup();
   assert.equal((await s.call('GET', '/api/projects/app/info')).status, 403);

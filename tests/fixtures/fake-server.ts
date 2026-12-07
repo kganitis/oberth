@@ -9,6 +9,8 @@
 //   HTML     answer with Content-Type text/html (default text/plain)
 //   IGNORE_TERM  ignore SIGTERM
 //   CHILD    spawn a long-lived child in the same group and print 'child <pid>'
+//   HANG_FILE  while this file exists, take requests but never answer them (a hung server that is still alive)
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 
@@ -26,7 +28,7 @@ if (process.env.PRE_SERVER) {
 }
 if (process.env.NOLISTEN) { console.log(banner.replace('{port}', '1')); setInterval(() => {}, 1000); }
 else setTimeout(() => {
-  const s = createServer((_q, r) => { r.setHeader('Content-Type', process.env.HTML ? 'text/html' : 'text/plain'); r.end('ok'); }).listen(Number(process.env.PORT ?? 0), '127.0.0.1', () => {
+  const s = createServer((_q, r) => { if (process.env.HANG_FILE && existsSync(process.env.HANG_FILE)) return; r.setHeader('Content-Type', process.env.HTML ? 'text/html' : 'text/plain'); r.end('ok'); }).listen(Number(process.env.PORT ?? 0), '127.0.0.1', () => {
     const port = (s.address() as { port: number }).port;
     if (!process.env.SILENT) console.log(banner.replace('{port}', String(port)));
   });

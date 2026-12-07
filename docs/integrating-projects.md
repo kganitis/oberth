@@ -21,7 +21,7 @@ Every Claude Code session has Oberth's MCP server (`oberth`, registered by `scri
 - `oberth search "some words" [--project id|path] [--kind code|docs|notes|ideas|sessions]`: finds them in every project's code, docs and Abouts, in ideas, and in what was said in assistant sessions. Every word must be there, in any order, accents aside; put the query in double quotes for a phrase. Code is matched as one exact phrase. Sessions come with their transcript's path. Use it for "where did we solve this before?".
 - `oberth recap`: where the project was left: what the owner plans next, the owner's last prompt there, what is uncommitted, unpushed or stashed, recent sessions and commits.
 - `oberth launch [--open]`: starts the dev server the way the dashboard does and waits until it serves a page (up to 3 minutes), then gives its URL, or why it failed with the end of its log. The browser opens only with `--open`.
-- `oberth output [--lines N]` (`oberth log` still works): the dev server's state, the errors Oberth counted since launch, and the end of its output.
+- `oberth output [--lines N] [--previous]` (`oberth log` still works): the dev server's state, the errors Oberth counted since launch, and the end of its output. `--previous` reads the run before this launch instead, which Oberth keeps (its last 2 MB) so a crash's output survives the relaunch.
 - `oberth stop`: stops a dev server Oberth started. One started outside Oberth is left alone.
 
 ## What Oberth finds by itself

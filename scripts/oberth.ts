@@ -15,7 +15,7 @@
 //   node ~/Dev/oberth/scripts/oberth.ts recap  [id|path]
 //   node ~/Dev/oberth/scripts/oberth.ts launch [id|path] [--open]
 //   node ~/Dev/oberth/scripts/oberth.ts stop   [id|path]
-//   node ~/Dev/oberth/scripts/oberth.ts output [id|path] [--lines N]   (log is an older name for it)
+//   node ~/Dev/oberth/scripts/oberth.ts output [id|path] [--lines N] [--previous]   (log is an older name for it)
 // A path (or no argument: the current folder) is resolved to the project that contains it.
 // Claude sessions get the same as tools from the MCP server, scripts/mcp.ts.
 import { readFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ const ctx: ops.Ctx = { api: ops.httpApi(), cwd: process.cwd(), sessionId: proces
 
 function fail(msg: string, code = 2): never { console.error(msg); process.exit(code); }
 
-const BOOLEAN = ['not-released', 'open', 'here', 'open-port', 'no-open-port'];
+const BOOLEAN = ['not-released', 'open', 'here', 'open-port', 'no-open-port', 'previous'];
 function flags(args: string[], allowed: string[]): { pos: string[]; opts: Record<string, string | true> } {
   const pos: string[] = [];
   const opts: Record<string, string | true> = {};
@@ -101,8 +101,8 @@ async function run(cmd: string | undefined, rest: string[]): Promise<string | un
     case 'stop': return ops.stop(ctx, rest[0]);
     case 'output':
     case 'log': { // log: its name until 2026-11-13, kept so old habits and notes still work
-      const { pos, opts } = flags(rest, ['lines']);
-      return ops.output(ctx, pos[0], opts.lines ? Number(opts.lines) : undefined);
+      const { pos, opts } = flags(rest, ['lines', 'previous']);
+      return ops.output(ctx, pos[0], opts.lines ? Number(opts.lines) : undefined, opts.previous === true);
     }
     default: {
       const lines = readFileSync(new URL(import.meta.url), 'utf8').split('\n');

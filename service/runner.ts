@@ -1,11 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
+import { closeSync, createWriteStream, mkdirSync, openSync, readSync, renameSync, statSync, unlinkSync, writeFileSync, type WriteStream } from 'node:fs';
 import { join } from 'node:path';
 import { ensureDocker, usesDocker } from './docker.ts';
 import { ErrorTracker } from './errors.ts';
 import { foreignUrl, listListeners } from './ports.ts';
 import { findPageUrlDetail, probe } from './readiness.ts';
 import type { Listener, Mode, RunPlan, RunState, RunStatus } from './types.ts';
+
+/** How much of the previous run's log is kept. */
+const PREV_LOG_CAP = 2 * 1024 * 1024;
 
 export interface RunnerOptions {
   logDir: string;
@@ -25,6 +28,10 @@ export interface RunnerOptions {
    * is spawned. Tests pass fakes.
    */
   ensureDocker?: (env: Record<string, string>, write: (text: string) => void, cancelled: () => boolean) => Promise<string | undefined>;
+  /** while a server runs, how often its address is checked, how long each check waits, and how many misses in a row mean it stopped answering */
+  watchMs?: number;
+  watchTimeoutMs?: number;
+  watchMisses?: number;
 }
 
 interface Run {
@@ -38,6 +45,9 @@ interface Run {
   swept?: boolean;
   /** errors in the server's own output (the last step), since this launch */
   errors: ErrorTracker;
+  /** the next check that the running server still answers, and the misses in a row so far (watch) */
+  watch?: NodeJS.Timeout;
+  misses?: { count: number; since: number };
 }
 
 const ACTIVE = new Set(['installing', 'starting', 'running']);
@@ -47,11 +57,30 @@ export class Runner {
   private opts: Required<RunnerOptions>;
 
   constructor(opts: RunnerOptions) {
-    this.opts = { onStatus: () => {}, readyTimeoutMs: 60_000, windowGraceMs: 3000, weakGraceMs: 3000, portFallbackMs: 5000, listeners: listListeners, ensureDocker: (env, write, cancelled) => ensureDocker(env, write, cancelled), ...opts };
+    this.opts = { onStatus: () => {}, readyTimeoutMs: 60_000, windowGraceMs: 3000, weakGraceMs: 3000, portFallbackMs: 5000, watchMs: 60_000, watchTimeoutMs: 10_000, watchMisses: 3, listeners: listListeners, ensureDocker: (env, write, cancelled) => ensureDocker(env, write, cancelled), ...opts };
     mkdirSync(opts.logDir, { recursive: true });
   }
 
   logPath(id: string): string { return join(this.opts.logDir, `${id}.log`); }
+  /** The run before this one's log, kept at each launch so a crash's output survives the relaunch that tries again. */
+  prevLogPath(id: string): string { return join(this.opts.logDir, `${id}.prev.log`); }
+
+  /** Moves the last run's log aside, its last 2 MB at most; an empty one is left to be overwritten. */
+  private keepPrevious(id: string): void {
+    const cur = this.logPath(id), prev = this.prevLogPath(id);
+    try {
+      const size = statSync(cur).size;
+      if (!size) return;
+      if (size <= PREV_LOG_CAP) { renameSync(cur, prev); return; }
+      const buf = Buffer.alloc(PREV_LOG_CAP);
+      const fd = openSync(cur, 'r');
+      try { readSync(fd, buf, 0, PREV_LOG_CAP, size - PREV_LOG_CAP); } finally { closeSync(fd); }
+      // from the first whole line
+      const nl = buf.indexOf(10);
+      writeFileSync(prev, nl >= 0 ? buf.subarray(nl + 1) : buf);
+      unlinkSync(cur);
+    } catch { /* no log yet, or it can't be moved: the new run overwrites it as before */ }
+  }
 
   state(id: string): RunState { return this.runs.get(id)?.state ?? { id, status: 'stopped', mode: 'local' }; }
 
@@ -74,6 +103,7 @@ export class Runner {
     if (existing && (ACTIVE.has(existing.state.status) || existing.state.status === 'stopping')) return existing.state;
     const run: Run = { state: { id, status: 'starting', mode, startedAt: Date.now(), lanNote: plan.lanNote }, stopping: false, timers: [], errors: new ErrorTracker() };
     this.runs.set(id, run);
+    this.keepPrevious(id);
     const log = createWriteStream(this.logPath(id), { flags: 'w' });
     run.log = log;
     this.step(run, plan, 0, log);
@@ -86,6 +116,7 @@ export class Runner {
     run.state = { ...run.state, status: 'failed', error, pid: undefined };
     this.opts.onStatus(run.state.id, run.state, from);
     run.timers.forEach(clearTimeout);
+    clearTimeout(run.watch);
     void this.terminate(run);
   }
 
@@ -188,10 +219,37 @@ export class Runner {
         run.state = { ...run.state, status: 'running', url };
         this.opts.onStatus(run.state.id, run.state, 'starting');
         this.opts.onReady(run.state.id, url);
+        this.watch(run, url);
         return;
       }
       await new Promise((r) => setTimeout(r, 300));
     }
+  }
+
+  /**
+   * Ready once doesn't mean it stays so: a server can hang with its process alive (stuck on an error that never
+   * responds, a frozen Python server), and it would look green. So its address is asked every minute; any answer
+   * counts, an error page too. After a few misses in a row the run is marked, and the first answer clears it.
+   * Read-only: nothing is restarted.
+   */
+  private watch(run: Run, url: string): void {
+    const next = () => {
+      run.watch = setTimeout(async () => {
+        if (run.state.status !== 'running' || run.stopping || run.state.url !== url) return;
+        const ok = await probe(url, this.opts.watchTimeoutMs);
+        if (run.state.status !== 'running' || run.stopping || run.state.url !== url) return;
+        if (ok) {
+          run.misses = undefined;
+          if (run.state.notRespondingSince) { const { notRespondingSince: _, ...rest } = run.state; run.state = rest; }
+        } else {
+          run.misses = { count: (run.misses?.count ?? 0) + 1, since: run.misses?.since ?? Date.now() };
+          if (run.misses.count >= this.opts.watchMisses && !run.state.notRespondingSince) run.state = { ...run.state, notRespondingSince: run.misses.since };
+        }
+        next();
+      }, this.opts.watchMs);
+      run.watch.unref?.();
+    };
+    next();
   }
 
   private killGroup(pgid: number, signal: NodeJS.Signals): void {
@@ -205,6 +263,7 @@ export class Runner {
     const from = run.state.status;
     run.stopping = true;
     run.timers.forEach(clearTimeout);
+    clearTimeout(run.watch);
     if (ACTIVE.has(run.state.status)) run.state = { ...run.state, status: 'stopping' };
     await this.terminate(run);
     run.log?.end();

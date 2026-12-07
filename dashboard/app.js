@@ -60,7 +60,7 @@ const EXTRA_FILTERS = {
   session: { chip: `Has a ${AI?.label ?? 'assistant'} session`, of: (p) => !!p.assistant, kw: 'session claude assistant' },
 };
 let statusFilter = Object.hasOwn(STATUSES, store.get('sfilter') ?? '') || Object.hasOwn(EXTRA_FILTERS, store.get('sfilter') ?? '') || ['released', 'todo'].includes(store.get('sfilter')) ? store.get('sfilter') : 'all';
-let filter = 'all'; // Output tab: 'all' lines or 'errors' only
+let filter = 'all'; // Output tab: 'all' lines, 'errors' only, or the 'previous' run's log
 
 // Grouping and order of the projects (running ones first in their group, Hidden at the bottom), remembered like the filter.
 const dayStart = (back = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return d.getTime(); };
@@ -226,6 +226,8 @@ function gitChips(g) {
 }
 
 // The error count only means something while the server runs (it resets on each launch).
+// a running server whose address stopped answering (the service checks every minute): red, since it's effectively broken
+const hungChip = (p) => (p.notRespondingSince && statusOf(p) === 'running' ? `<span class="chip x" data-act="output" title="${esc(`It stopped answering ${ago(p.notRespondingSince)}, though it is still running. Show the output`)}">Not responding</span>` : '');
 const errChip = (p) => (p.errors && ACTIVE.includes(statusOf(p)) ? `<span class="chip x" data-act="errors" title="Show the errors">${p.errors} error${p.errors === 1 ? '' : 's'}</span>` : '');
 
 // A pinned check (test, typecheck, build) whose last run failed; it counts toward Needs attention, so it shows.
@@ -328,7 +330,7 @@ function conflictBox(p) {
 
 // beside the name: whether it needs you, its status (unless the grouping says it), Released, and what needs a look
 function nameExtras(p) {
-  return `${agenda.needs.some((it) => it.projectId === p.id) ? '<span class="needdot" title="Needs you"></span>' : ''}${groupBy !== 'status' ? stMark(p) : ''}${releasedChip(p.about, p.id)}${errChip(p)}${checkChip(p)}${claudeChip(p)}${gitChips(p.git)}${p.needsInstall && p.kind !== 'library' && !ACTIVE.includes(statusOf(p)) ? `<span class="chip">Needs ${pm(p)} install</span>` : ''}`;
+  return `${agenda.needs.some((it) => it.projectId === p.id) ? '<span class="needdot" title="Needs you"></span>' : ''}${groupBy !== 'status' ? stMark(p) : ''}${releasedChip(p.about, p.id)}${hungChip(p)}${errChip(p)}${checkChip(p)}${claudeChip(p)}${gitChips(p.git)}${p.needsInstall && p.kind !== 'library' && !ACTIVE.includes(statusOf(p)) ? `<span class="chip">Needs ${pm(p)} install</span>` : ''}`;
 }
 
 function row(p) {
@@ -346,7 +348,7 @@ function summary(visible) {
 
 // ---------- the Agenda: what is waiting for the owner (see docs/architecture.md, "The Agenda") ----------
 
-const mainLabel = (it, p) => ({ session: 'Open session', background: 'Open in Terminal', assistant: p?.assistant ? 'Open session' : 'New session', tab: it.action.tab === 'about' ? 'About' : 'Git', 'backup-log': 'Show log', url: it.action.url?.startsWith('https://github.com/') ? 'Open on GitHub' : 'Open site', review: 'Open review' })[it.action.kind];
+const mainLabel = (it, p) => ({ session: 'Open session', background: 'Open in Terminal', assistant: p?.assistant ? 'Open session' : 'New session', tab: { about: 'About', output: 'Show output' }[it.action.tab] ?? 'Git', 'backup-log': 'Show log', url: it.action.url?.startsWith('https://github.com/') ? 'Open on GitHub' : 'Open site', review: 'Open review' })[it.action.kind];
 
 const backOn = (ms) => new Date(ms).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
 // when something put off comes back, read forward: "today at 17:37", "tomorrow at 09:00", "on Monday at 09:00", then the date
@@ -565,6 +567,7 @@ function nowAgenda(it) {
 }
 function nowRunning(p) {
   const st = statusOf(p);
+  if (st === 'running' && p.notRespondingSince) return `<div class="nitem nrun ${rowClass(p)}" data-id="${esc(p.id)}">${pic(p, 'sm')}<div style="min-width:0"><b class="nm">${esc(p.name)}</b><span class="sub bad" title="${esc(`Since ${ago(p.notRespondingSince)}; the output may say why`)}">Not responding</span></div>${ctl(p, true)}</div>`;
   const sub = { running: p.startedAt ? `For ${upFor(p.startedAt)}` : 'Running', installing: 'Installing', starting: 'Starting', stopping: 'Stopping', failed: 'Failed' }[st] ?? '';
   return `<div class="nitem nrun ${rowClass(p)}" data-id="${esc(p.id)}">${pic(p, 'sm')}<div style="min-width:0"><b class="nm">${esc(p.name)}</b><span class="sub">${esc(sub)}</span></div>${ctl(p, true)}</div>`;
 }
@@ -672,7 +675,7 @@ function renderDrawer() {
   meta.className = `meta${statusOf(p) === 'failed' || rowError.has(p.id) ? ' failed' : ''}`;
   const kind = { window: 'Window app', site: 'Site', library: 'Library or tool' }[p.kind] ?? 'App';
   const err = rowError.get(p.id);
-  const line = statusBtn(p) + releasedChip(p.about, p.id) + errChip(p) + checkChip(p) + claudeChip(p) + gitChips(p.git)
+  const line = statusBtn(p) + releasedChip(p.about, p.id) + hungChip(p) + errChip(p) + checkChip(p) + claudeChip(p) + gitChips(p.git)
     + (err ? `<span>Couldn't do that: ${esc(err)}</span>` : `<span>${kind}</span><span>Last worked on ${timeHtml(p.recency)}</span>`);
   if (meta.dataset.html !== line) { meta.innerHTML = line; meta.dataset.html = line; }
   // the launch control, then the row's icons with their words, in the same order as on the row
@@ -698,6 +701,11 @@ function renderDrawer() {
   nOut.className = `n ${dot ?? ''}`;
   nOut.title = errs ? `${capital(plural(errs, 'error'))} since this launch` : st === 'failed' ? 'The launch failed' : st === 'running' ? 'Running' : ACTIVE.includes(st) ? 'Starting' : '';
   $('[data-filter="errors"]').title = errs ? nOut.title : '';
+  // the run before this launch, kept by the service, so a crash's output survives the relaunch that tries again
+  const prevBtn = $('[data-filter="previous"]');
+  prevBtn.hidden = !p.previousRunAt;
+  prevBtn.title = p.previousRunAt ? `The output of the run before this launch, which ended ${ago(p.previousRunAt)}` : '';
+  if (filter === 'previous' && !p.previousRunAt) filter = 'all';
   for (const b of document.querySelectorAll('[data-filter]')) b.classList.toggle('on', b.dataset.filter === filter);
   const runs = Object.values(p.scripts ?? {});
   const nScripts = $('#n-scripts');
@@ -797,8 +805,29 @@ function ansiLines(text, mark) {
   return lines;
 }
 
+// Previous run: fetched once for each run the service kept, then searched like the live output
+const prevLog = { key: '', text: '' };
+async function fetchPrevious(p) {
+  const key = `${p.id}:${p.previousRunAt}`;
+  if (prevLog.key === key) return false;
+  const r = await fetch(`/api/projects/${enc(p.id)}/log?run=previous`, { headers: auth });
+  Object.assign(prevLog, { key, text: r.ok ? await r.text() : '' });
+  return true;
+}
+function drawPrevious(p) {
+  const term = $('#term');
+  const q = $('#out-q').value.trim();
+  let lines = ansiLines(prevLog.text.trimEnd(), searchMark(q));
+  if (q) lines = lines.filter((l) => l.plain.toLowerCase().includes(q.toLowerCase()));
+  $('#out-n').textContent = q ? `${lines.length} line${lines.length === 1 ? '' : 's'}` : '';
+  term.innerHTML = lines.slice(-4000).map((l) => l.html).join('\n') || `<span class="empty">${q ? 'No matching lines.' : 'It printed nothing.'}</span>`;
+  if (!term.dataset.drawn) term.scrollTop = term.scrollHeight;
+  term.dataset.drawn = '1';
+}
+
 function drawLog(p) {
   if (filter === 'errors') return drawErrors(p);
+  if (filter === 'previous') return drawPrevious(p);
   const term = $('#term');
   const q = $('#out-q').value.trim();
   const text = log.text.slice(Math.max(0, log.clearedAt - (log.offset - log.text.length)));
@@ -1084,6 +1113,7 @@ async function tick(force = false) {
   lastFetch = Date.now();
   try {
     if (tab === 'output' && filter === 'errors') { await fetchErrors(p); drawErrors(); }
+    else if (tab === 'output' && filter === 'previous') { if (await fetchPrevious(p) || !$('#term').innerHTML) drawPrevious(p); }
     else if (tab === 'output') { if (await fetchLog(p) || !$('#term').innerHTML) drawLog(p); }
     else if (tab === 'about') await drawAbout(p);
     else if (tab === 'git') await drawGit(p);
@@ -1567,7 +1597,10 @@ async function drawOutHead(p) {
     try { const r = await fetch(`/api/projects/${enc(p.id)}/info`, { headers: auth }); if (r.ok) outInfo.command = (await r.json()).command; } catch { /* no command shown */ }
   }
   const st = statusOf(p);
-  const state = st === 'running' ? `<span>started ${ago(p.startedAt ?? Date.now())}</span><span class="st ok">running</span>` : ACTIVE.includes(st) ? `<span class="st busy">${st}…</span>` : st === 'failed' ? '<span class="st bad">stopped with an error</span>' : '<span>not running</span>';
+  // the run shown is the one before this launch: say that, not this run's state
+  const state = filter === 'previous' && p.previousRunAt ? `<span>the run before this launch, ended ${ago(p.previousRunAt)}</span>`
+    : st === 'running' && p.notRespondingSince ? `<span>started ${ago(p.startedAt ?? Date.now())}</span><span class="st bad">not responding</span>`
+    : st === 'running' ? `<span>started ${ago(p.startedAt ?? Date.now())}</span><span class="st ok">running</span>` : ACTIVE.includes(st) ? `<span class="st busy">${st}…</span>` : st === 'failed' ? '<span class="st bad">stopped with an error</span>' : '<span>not running</span>';
   const html = `<b>${esc(outInfo.command || 'Output')}</b>${state}`;
   if (head.innerHTML !== html) head.innerHTML = html;
   head.hidden = !outInfo.command && st === 'stopped';

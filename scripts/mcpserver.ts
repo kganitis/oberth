@@ -92,9 +92,9 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'output', title: 'Dev server output', annotations: READ,
-      description: "The dev server's state, the error groups Oberth counted since launch, and the last lines of its output (colour codes removed). The output starts over on each launch.",
-      inputSchema: { type: 'object', properties: { project, lines: { type: 'integer', minimum: 1, maximum: 400, description: 'How many lines from the end. Default 60.' } } },
-      run: (a) => ops.output(ctx, a.project, a.lines),
+      description: "The dev server's state, the error groups Oberth counted since launch, and the last lines of its output (colour codes removed). The output starts over on each launch; the run before it is kept, and previous: true reads that one instead (to see why it crashed before you relaunched).",
+      inputSchema: { type: 'object', properties: { project, lines: { type: 'integer', minimum: 1, maximum: 400, description: 'How many lines from the end. Default 60.' }, previous: { type: 'boolean', description: 'The run before this launch instead of this one.' } } },
+      run: (a) => ops.output(ctx, a.project, a.lines, a.previous === true),
     },
     {
       name: 'check', title: 'Check the integration', annotations: WRITE,

@@ -414,16 +414,23 @@ export async function stop(ctx: Ctx, arg?: string): Promise<string> {
 }
 
 /** The dev server's latest output, without colour codes, after the error groups Oberth counted in it. */
-export async function output(ctx: Ctx, arg: string | undefined, lines = 60): Promise<string> {
+export async function output(ctx: Ctx, arg: string | undefined, lines = 60, previous = false): Promise<string> {
   const p = await resolveProject(ctx, arg);
   if (p.kind === 'library') throw new OberthError(`${p.name} has no dev server, so there is no output.`, 1);
   const n = Math.min(Math.max(Math.round(lines) || 60, 1), 400);
+  if (previous) {
+    if (!p.previousRunAt) return `${p.name} has no earlier run kept: the log of the run before a launch is kept from then on.`;
+    const text = stripAnsi(await ctx.api.text(`/api/projects/${enc(p.id)}/log?run=previous`)).trimEnd().split('\n').slice(-n).join('\n');
+    return `The run of ${p.name} before this launch, which ended ${day(p.previousRunAt)}.\n\n${text ? `Last ${n} lines of its output:\n${text}` : 'It printed nothing.'}`;
+  }
   const [tail, errs] = await Promise.all([logTail(ctx, p.id, n), ctx.api.get(`/api/projects/${enc(p.id)}/errors`)]);
   const out = [`${p.name} is ${p.status}${p.url ? ` at ${p.url}` : ''}${p.error ? `: ${p.error}` : ''}.`];
+  if (p.notRespondingSince) out.push(`It has stopped answering its address (since ${day(p.notRespondingSince)}), though its process is still running.`);
   if (errs.count) {
     out.push('', `${errs.count} error${errs.count === 1 ? '' : 's'} since launch; the latest:`);
     for (const g of errs.groups.slice(-3)) out.push(g.lines.slice(0, 12).join('\n'), '');
   }
   out.push('', tail ? `Last ${n} lines of its output:\n${tail}` : 'Its output is empty (it starts over on each launch).');
+  if (p.previousRunAt) out.push('', `The run before this launch is kept too (ended ${day(p.previousRunAt)}): ask for the previous output to see it.`);
   return out.join('\n').replace(/\n{3,}/g, '\n\n');
 }

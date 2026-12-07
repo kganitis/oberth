@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Runner } from '../service/runner.ts';
@@ -267,4 +267,68 @@ test('a spawn that throws after the Docker wait fails the launch instead of leav
   r.start('a', plan({}, { steps: [{ argv: ['docker', 'compose', 'up\u0000'] }] }), 'local');
   await until(() => r.state('a').status === 'failed');
   assert.match(r.state('a').error ?? '', /could not start docker: .*null bytes/);
+});
+
+test('a launch keeps the last run\'s log as the previous one, so a crash\'s output survives the relaunch', async () => {
+  const logDir = mkdtempSync(join(tmpdir(), 'logs-'));
+  const { r } = mk({ logDir });
+  r.start('a', plan({}, { steps: [{ argv: [node, '-e', 'console.log("first run crashed: EADDRINUSE"); process.exit(1)'] }] }), 'local');
+  await until(() => r.state('a').status === 'failed');
+  await sleep(100);
+  assert.ok(!existsSync(r.prevLogPath('a')), 'nothing before the first launch');
+  r.start('a', plan({}, { steps: [{ argv: [node, '-e', 'console.log("second run"); process.exit(1)'] }] }), 'local');
+  await until(() => r.state('a').status === 'failed');
+  await sleep(100);
+  assert.match(readFileSync(r.prevLogPath('a'), 'utf8'), /first run crashed: EADDRINUSE/);
+  assert.match(readFileSync(r.logPath('a'), 'utf8'), /second run/);
+  assert.doesNotMatch(readFileSync(r.logPath('a'), 'utf8'), /first run/);
+});
+
+test('the previous log keeps only the last 2 MB, from a whole line, and an empty log is not kept', async () => {
+  const logDir = mkdtempSync(join(tmpdir(), 'logs-'));
+  const { r } = mk({ logDir });
+  const line = `${'x'.repeat(99)}\n`;
+  writeFileSync(r.logPath('big'), `FIRST\n${line.repeat(30_000)}LAST\n`);
+  r.start('big', plan({ EXIT: '1' }), 'local');
+  await until(() => r.state('big').status === 'failed');
+  const prev = readFileSync(r.prevLogPath('big'), 'utf8');
+  assert.ok(prev.length <= 2 * 1024 * 1024 && prev.length > 2 * 1024 * 1024 - 200);
+  assert.ok(prev.startsWith('x') && prev.endsWith('LAST\n') && !prev.includes('FIRST'));
+  writeFileSync(r.logPath('empty'), '');
+  writeFileSync(r.prevLogPath('empty'), 'older\n');
+  r.start('empty', plan({ EXIT: '1' }), 'local');
+  await until(() => r.state('empty').status === 'failed');
+  assert.equal(readFileSync(r.prevLogPath('empty'), 'utf8'), 'older\n');
+});
+
+test('a running server that stops answering is marked after a few misses in a row, and the next answer clears it', async () => {
+  const hang = join(mkdtempSync(join(tmpdir(), 'hang-')), 'hang');
+  const { r } = mk({ watchMs: 60, watchTimeoutMs: 80, watchMisses: 3 });
+  r.start('a', plan({ HANG_FILE: hang }), 'local');
+  await until(() => r.state('a').status === 'running');
+  await sleep(400);
+  assert.equal(r.state('a').notRespondingSince, undefined, 'answering');
+  const before = Date.now();
+  writeFileSync(hang, '');
+  await until(() => r.state('a').notRespondingSince !== undefined, 3000);
+  const since = r.state('a').notRespondingSince!;
+  assert.ok(since >= before && since <= Date.now());
+  assert.equal(r.state('a').status, 'running', 'nothing is restarted');
+  rmSync(hang);
+  await until(() => r.state('a').notRespondingSince === undefined, 3000);
+  await r.stop('a');
+  assert.equal(r.state('a').notRespondingSince, undefined);
+});
+
+test('one missed check is not enough to mark a server', async () => {
+  const hang = join(mkdtempSync(join(tmpdir(), 'hang-')), 'hang');
+  const { r } = mk({ watchMs: 100, watchTimeoutMs: 60, watchMisses: 3 });
+  r.start('a', plan({ HANG_FILE: hang }), 'local');
+  await until(() => r.state('a').status === 'running');
+  writeFileSync(hang, '');
+  await sleep(180);
+  rmSync(hang);
+  await sleep(600);
+  assert.equal(r.state('a').notRespondingSince, undefined);
+  await r.stop('a');
 });

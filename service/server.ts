@@ -98,6 +98,11 @@ export interface AppDeps {
 }
 
 /** The last bytes of a file (a failed server's log), '' when missing. */
+/** When the run before this one ended, if its log was kept (Runner.prevLogPath). */
+function previousRunAt(file: string): number | undefined {
+  try { const st = statSync(file); return st.size ? st.mtimeMs : undefined; } catch { return undefined; }
+}
+
 function tail(file: string, bytes = 16_384): string {
   try {
     const size = statSync(file).size;
@@ -153,6 +158,7 @@ export function createApp(deps: AppDeps) {
   const on = (m: string): boolean => deps.ui?.modules[m] !== false;
   const offError = (m: string) => new HttpError(404, `the ${m} module is turned off (config.json "modules")`);
 
+  const previousRun = (id: string) => { const at = previousRunAt(runner.prevLogPath(id)); return at ? { previousRunAt: at } : {}; };
   const find = (id: string): Project => {
     const p = deps.projects().find((p) => p.id === id);
     if (!p) throw new HttpError(404, 'unknown project');
@@ -283,11 +289,11 @@ export function createApp(deps: AppDeps) {
       const [git, live, repo, updated, history, fUrl] = await Promise.all([gitInfo(p.dir), liveUrl(p, deps.defaults), repoUrl(p.dir), lastChange(p), historyOf(p.dir), fl.length ? foreignUrl(fl) : undefined]);
       return {
         id: p.id, name: p.name, kind: p.kind, ...(p.starter.type === 'oberth-demo' ? { self: true } : {}), status: st.status, mode: st.mode, url: st.url, port: portOf(st.url),
-        startedAt: st.startedAt, error: st.error, lanNote: st.lanNote, phone: phoneAvailable(p), liveUrl: live, repoUrl: repo, git,
+        startedAt: st.startedAt, error: st.error, lanNote: st.lanNote, ...(st.status === 'running' && st.notRespondingSince ? { notRespondingSince: st.notRespondingSince } : {}), phone: phoneAvailable(p), liveUrl: live, repoUrl: repo, git,
         recency: recencyOf(launched, updated), updated, lastLaunched: launched, started: history.startedAt,
         hidden: settings.hidden.includes(p.id), pinned: settings.pinned.includes(p.id), needsInstall: p.needsInstall, packageManager: pmOf(p),
         foreign: fl.map((l) => ({ pid: l.pid, port: l.port })), foreignUrl: fUrl,
-        errors: runner.errors(p.id)?.count ?? 0, checks: scriptNames(p).pinned, assistant: sessions.get(p.dir),
+        errors: runner.errors(p.id)?.count ?? 0, checks: scriptNames(p).pinned, assistant: sessions.get(p.dir), ...previousRun(p.id),
         conflict: conflictFor(p, listeners, projects),
         preflight: preflightFor(p, listeners, projects, fl),
         address: addressFor(p, table), openPort: deps.defaults[p.id]?.openPort, lastUsedAt: used.get(p.id),
@@ -653,6 +659,13 @@ export function createApp(deps: AppDeps) {
         }
         if (parts[3] === 'log') {
           if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden');
+          // ?run=previous: the run before this launch, kept whole (up to 2 MB) and never appended to
+          if (url.searchParams.get('run') === 'previous') {
+            const prev = runner.prevLogPath(p.id);
+            if (!existsSync(prev)) throw new HttpError(404, 'no previous run');
+            const all = readFileSync(prev);
+            return send(res, 200, all.subarray(Math.max(0, all.length - LOG_TAIL)), 'text/plain; charset=utf-8');
+          }
           // ?from=<byte offset> returns only what was appended since; the log restarts (from 0) on each launch
           const file = runner.logPath(p.id);
           const all = existsSync(file) ? readFileSync(file) : Buffer.alloc(0);
