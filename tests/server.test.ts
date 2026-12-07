@@ -11,6 +11,7 @@ import { Runner } from '../service/runner.ts';
 import { ScriptRunner } from '../service/scripts.ts';
 import { ActivityLog } from '../service/activity.ts';
 import { loadSettings } from '../service/settings.ts';
+import { loadAbout, saveAbout } from '../service/about.ts';
 import { Agenda, type AgendaSources } from '../service/agenda.ts';
 import type { ClaudeSession } from '../service/claudesessions.ts';
 import type { Defaults, Listener, Project } from '../service/types.ts';
@@ -549,6 +550,15 @@ test('about: written with the token, validated, shown in the listing and the Abo
   assert.equal(about.about.notes, 'Left off at X.');
   assert.equal(about.facts.visibility, 'local');
   assert.deepEqual(loadSettings(s.stateDir).hidden, []); // settings untouched
+});
+
+test('about: a description longer than the limit, saved before it, can be sent back while the Next changes', async () => {
+  const s = setup();
+  const old = 'x'.repeat(150);
+  saveAbout(s.stateDir, 'app', { description: old });
+  assert.equal((await s.post('/api/projects/app/about', { description: old, notes: 'Next.' })).status, 200);
+  assert.equal(loadAbout(s.stateDir).app.notes, 'Next.');
+  assert.equal((await s.post('/api/projects/app/about', { description: old + 'y' })).status, 400);
 });
 
 test('a library has nothing to launch: 400, and no phone mode', async () => {

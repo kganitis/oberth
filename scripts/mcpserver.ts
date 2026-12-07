@@ -128,7 +128,7 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'set_about', title: 'Update the About', annotations: { ...WRITE, idempotentHint: true },
-      description: "Changes the project's About in Oberth (never written into the project); only the fields given change. Plain and short, read at a glance: no marketing, history, file names or reasoning. Limits: description 200 characters, next 4000, released 80.",
+      description: "Changes the project's About in Oberth (never written into the project); only the fields given change. Plain and short, read at a glance: no marketing, history, file names or reasoning. Limits: description 120 characters, next 4000, released 80.",
       inputSchema: {
         type: 'object',
         properties: {

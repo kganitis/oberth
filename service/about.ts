@@ -8,7 +8,7 @@ export type ProjectStatus = (typeof STATUSES)[number];
 /** released: out where anyone can use it (owner's call, separate from status); releasedWhere: e.g. "PyPI, simkit" */
 export interface About { description?: string; status?: ProjectStatus; released?: boolean; releasedWhere?: string; notes?: string; updatedAt?: number }
 
-export const LIMITS = { description: 200, releasedWhere: 80, notes: 4000 };
+export const LIMITS = { description: 120, releasedWhere: 80, notes: 4000 };
 
 const file = (stateDir: string) => join(stateDir, 'about.json');
 
@@ -21,25 +21,29 @@ export function loadAbout(stateDir: string): Record<string, About> {
   }
 }
 
-/** Validates an edit from the dashboard: trimmed strings within limits, a known status. Throws on bad input. */
-export function cleanAbout(body: unknown): About {
+/**
+ * Validates an edit from the dashboard: trimmed strings within limits, a known status. Throws on bad input.
+ * A field sent back unchanged from `current` passes even if it is longer than today's limit, so an About written
+ * under an older, larger limit can still have its other fields edited.
+ */
+export function cleanAbout(body: unknown, current: About = {}): About {
   const b = (body ?? {}) as Record<string, unknown>;
-  const text = (v: unknown, max: number, name: string): string | undefined => {
+  const text = (v: unknown, max: number, name: string, was?: string): string | undefined => {
     if (v === undefined || v === null || v === '') return undefined;
     if (typeof v !== 'string') throw new Error(`${name} must be text`);
     const t = v.trim();
-    if (t.length > max) throw new Error(`${name} is longer than ${max} characters`);
+    if (t.length > max && t !== was) throw new Error(`${name} is longer than ${max} characters`);
     return t || undefined;
   };
   const status = b.status === undefined || b.status === null || b.status === '' ? undefined : b.status;
   if (status !== undefined && !STATUSES.includes(status as ProjectStatus)) throw new Error(`status must be one of ${STATUSES.join(', ')}`);
   const released = b.released === true || b.released === 'on' || b.released === 'true' ? true : undefined;
   return {
-    description: text(b.description, LIMITS.description, 'description'),
+    description: text(b.description, LIMITS.description, 'description', current.description),
     status: status as ProjectStatus | undefined, released,
     // where only means something for a released project
-    releasedWhere: released ? text(b.releasedWhere, LIMITS.releasedWhere, 'where') : undefined,
-    notes: text(b.notes, LIMITS.notes, 'notes'),
+    releasedWhere: released ? text(b.releasedWhere, LIMITS.releasedWhere, 'where', current.releasedWhere) : undefined,
+    notes: text(b.notes, LIMITS.notes, 'notes', current.notes),
   };
 }
 

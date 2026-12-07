@@ -15,7 +15,11 @@ test('cleanAbout trims, drops empties, and refuses bad input', () => {
   assert.equal(cleanAbout({ releasedWhere: 'PyPI' }).releasedWhere, undefined);
   assert.equal(cleanAbout({ status: 'shelved' }).status, 'shelved');
   assert.throws(() => cleanAbout({ status: 'dead' }), /status must be one of/);
-  assert.throws(() => cleanAbout({ description: 'x'.repeat(201) }), /longer than 200/);
+  assert.throws(() => cleanAbout({ description: 'x'.repeat(121) }), /longer than 120/);
+  // a description saved under the older limit can be sent back unchanged while another field changes
+  const old = 'x'.repeat(150);
+  assert.equal(cleanAbout({ description: old, notes: 'Next.' }, { description: old }).description, old);
+  assert.throws(() => cleanAbout({ description: old + 'y' }, { description: old }), /longer than 120/);
   assert.throws(() => cleanAbout({ notes: 42 }), /notes must be text/);
 });
 

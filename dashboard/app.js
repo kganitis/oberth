@@ -1039,7 +1039,7 @@ function editAbout(p) {
   aboutEditing = true; aboutHtml = '';
   const a = p.about ?? {};
   $('#d-about').innerHTML = `<form class="sec about-form" id="about-form">
-      <label>Description <span class="note">one line, so you remember what it is</span><input name="description" maxlength="200" value="${esc(a.description ?? '')}"></label>
+      <label>Description <span class="note">one line, so you remember what it is</span><input name="description" maxlength="${a.description?.length > 120 ? a.description.length : 120}" value="${esc(a.description ?? '')}"></label>
       <label>Status <select name="status"><option value="">No status</option>${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}"${a.status === k ? ' selected' : ''}>${v}: ${STATUS_MEANS[k]}</option>`).join('')}</select></label>
       <div class="rel-row"><label class="check"><input type="checkbox" name="released"${a.released ? ' checked' : ''}> Released <span class="note">anyone can use it</span></label>
         <label class="where">Where <input name="releasedWhere" maxlength="80" placeholder="PyPI, a website, an app store…" value="${esc(a.releasedWhere ?? '')}"></label></div>

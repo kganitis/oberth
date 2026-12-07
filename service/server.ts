@@ -897,7 +897,7 @@ export function createApp(deps: AppDeps) {
         }
         case 'about': {
           let about;
-          try { about = cleanAbout(body); } catch (e: any) { throw new HttpError(400, e.message); }
+          try { about = cleanAbout(body, loadAbout(deps.stateDir)[p.id]); } catch (e: any) { throw new HttpError(400, e.message); }
           return json(res, saveAbout(deps.stateDir, p.id, about));
         }
         case 'asks': {
