@@ -8,7 +8,18 @@ export type ProjectStatus = (typeof STATUSES)[number];
 /** released: out where anyone can use it (owner's call, separate from status); releasedWhere: e.g. "PyPI, simkit" */
 export interface About { description?: string; status?: ProjectStatus; released?: boolean; releasedWhere?: string; notes?: string; updatedAt?: number }
 
-export const LIMITS = { description: 120, releasedWhere: 80, notes: 4000 };
+export const LIMITS = { description: 120, releasedWhere: 80, notes: 240 };
+
+/** Text cut to fit `max`: at the last sentence that fits, else at a word, with an ellipsis. */
+export function fit(text: string, max: number): string {
+  const t = text.trim().replace(/\s+/g, ' ');
+  if (t.length <= max) return t;
+  const head = t.slice(0, max);
+  const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '));
+  if (end > max / 3) return head.slice(0, end + 1);
+  const space = head.slice(0, max - 1).lastIndexOf(' ');
+  return (space > 0 ? head.slice(0, space) : head.slice(0, max - 1)).replace(/[\s,;:.-]+$/, '') + '…';
+}
 
 const file = (stateDir: string) => join(stateDir, 'about.json');
 

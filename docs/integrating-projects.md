@@ -79,7 +79,7 @@ What can break behind a different address, and what to do:
 
 ## About: what each project says about itself
 
-Kept in Oberth's state, never in the project. Limits: description 120 characters, next 4000, Released "where" 80.
+Kept in Oberth's state, never in the project. Limits: description 120 characters, next 240, Released "where" 80.
 
 - `description`: one line on what it is.
 - `status`: `active` (being built or worked on now), `paused` (not worked on for now), `shelved` (unfinished, set aside for a long while), `finished` (does what it was built for and works fully; polish and extras may still come and go in its Next), `idea` (not started yet).

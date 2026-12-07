@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { guard, hostOk } from './auth.ts';
 import { buildPlan, phoneAvailable } from './commands.ts';
 import { launcherOf } from './launchers.ts';
-import { cleanAbout, loadAbout, saveAbout, STATUSES, LIMITS as ABOUT_LIMITS, type ProjectStatus } from './about.ts';
+import { cleanAbout, fit, loadAbout, saveAbout, STATUSES, LIMITS as ABOUT_LIMITS, type ProjectStatus } from './about.ts';
 import { addIdea, addNote, briefOf, cleanIdea, cleanNote, deleteIdea, dropIdea, editIdea, FOLDER, LIMITS as IDEA_LIMITS, linksOf, loadIdeas, markStarted, restoreIdea, sessionOf, slugOf, viewIdeas, type Idea } from './ideas.ts';
 import { addAsk, bringBack, cleanAsk, closeAsk, LATER_FOR, openAsks, putOffLater, type Agenda, type AgendaProject, type LaterFor } from './agenda.ts';
 import type { ActivityLog } from './activity.ts';
@@ -512,7 +512,7 @@ export function createApp(deps: AppDeps) {
     if (existsSync(dir) || deps.projects().some((p) => p.id === id)) throw new HttpError(409, `${group ? `${group}/` : ''}${folder} already exists`);
     mkdirSync(dir);
     execFileSync('git', ['init', '-q'], { cwd: dir, env: { PATH: deps.pathEnv } });
-    saveAbout(deps.stateDir, id, { description: i.title.slice(0, ABOUT_LIMITS.description), status, notes: brief.slice(0, ABOUT_LIMITS.notes) });
+    saveAbout(deps.stateDir, id, { description: i.title.slice(0, ABOUT_LIMITS.description), status, notes: fit(brief, ABOUT_LIMITS.notes) });
     markStarted(deps.stateDir, i.id, id, !!assistant?.openNew);
     deps.activity?.add({ id, kind: 'idea', text: `started from an idea: ${i.title}` });
     // with an assistant, a session with the brief typed in; without one, the new folder in the editor

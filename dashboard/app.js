@@ -1044,7 +1044,7 @@ function editAbout(p) {
       <div class="rel-row"><label class="check"><input type="checkbox" name="released"${a.released ? ' checked' : ''}> Released <span class="note">anyone can use it</span></label>
         <label class="where">Where <input name="releasedWhere" maxlength="80" placeholder="PyPI, a website, an app store…" value="${esc(a.releasedWhere ?? '')}"></label></div>
       <div class="note hint">${esc(hintText(lastHints))}</div>
-      <label>Next <span class="note">what you plan, what is waiting on you, why it is paused; the history is in Where was I?</span><textarea name="notes" rows="9" maxlength="4000">${esc(a.notes ?? '')}</textarea></label>
+      <label>Next <span class="note">what you plan, what is waiting on you, why it is paused; the history is in Where was I?</span><textarea name="notes" rows="3" maxlength="${a.notes?.length > 240 ? a.notes.length : 240}">${esc(a.notes ?? '')}</textarea></label>
       <div class="about-actions"><button class="btn go" type="submit">Save</button><button class="btn" type="button" data-about="cancel">Cancel</button></div>
     </form>`;
   $('#about-form [name=description]').focus();
