@@ -16,11 +16,19 @@ If you keep a folder full of side projects, you know the routine: which one was 
 
 ## Install
 
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install kganitis/oberth/oberth && oberth setup
+```
+
+Or without it, if you have [Node.js](https://nodejs.org) 22.18 or newer:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kganitis/oberth/main/scripts/get.sh | bash
 ```
 
-It needs macOS, [Node.js](https://nodejs.org) 22.18 or newer, and the Xcode Command Line Tools (`xcode-select --install`). The installer asks which folder holds your projects, then starts Oberth at login and adds it to the menu bar. Run the same command again to update. [docs/install.md](docs/install.md) says what it writes where, and how to uninstall.
+Either way it needs macOS and the Xcode Command Line Tools (`xcode-select --install`) for the menu bar app. It asks which folder holds your projects, then starts Oberth at login and adds it to the menu bar. [docs/install.md](docs/install.md) covers updating, uninstalling and what goes where.
 
 To look around first, `npm run demo` in a clone runs Oberth over made-up projects on port 7790 and touches nothing else.
 

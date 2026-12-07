@@ -5,7 +5,7 @@ import { homedir, userInfo } from 'node:os';
 import { resolve } from 'node:path';
 import { stripAnsi } from '../service/ansi.ts';
 import { LAUNCHERS } from '../service/launchers.ts';
-import { config, excluded, projectId, REPO_DIR, rootLabel, rootOf, type Root } from '../service/config.ts';
+import { config, excluded, projectId, REPO_DIR, rootLabel, rootOf, serviceLogPath, type Root } from '../service/config.ts';
 import { diagnose, formatReport, issueUrl, lastLines, realProbes, type DoctorReport } from '../service/doctor.ts';
 
 /** A failure to report as it is; code 2 means the project couldn't be found or the service is down, as in the CLI. */
@@ -24,8 +24,12 @@ export interface Api {
 }
 
 export const BASE = `http://127.0.0.1:${config.port}`;
-/** The launchd label install.sh gives the service (OBERTH_LABEL when it was installed under another). */
-export const LABEL = process.env.OBERTH_LABEL ?? 'local.oberth';
+/** Installed with Homebrew: the formula's oberth command sets this, and brew services runs the service. */
+export const BREW = process.env.OBERTH_BREW === '1';
+/** The launchd label the service runs under: install.sh's (OBERTH_LABEL when it was installed under another), or Homebrew's. */
+export const LABEL = BREW ? 'homebrew.mxcl.oberth' : process.env.OBERTH_LABEL ?? 'local.oberth';
+/** How to restart the service, as the hints say it. */
+export const RESTART = BREW ? 'brew services restart oberth' : `launchctl kickstart -k gui/$UID/${LABEL}`;
 export const readToken = (): string => { try { return readFileSync(`${config.stateDir}/token`, 'utf8').trim(); } catch { return ''; } };
 
 export function httpApi(base = BASE, token = readToken()): Api {
@@ -33,7 +37,7 @@ export function httpApi(base = BASE, token = readToken()): Api {
   async function call(path: string, init: RequestInit): Promise<string> {
     let r: Response;
     try { r = await fetch(base + path, { ...init, headers }); } catch {
-      throw new OberthError(`Oberth service isn't running on ${base}. Start it with: launchctl kickstart -k gui/$UID/${LABEL}`);
+      throw new OberthError(`Oberth service isn't running on ${base}. Start it with: ${RESTART}, or run oberth doctor to see why.`);
     }
     const text = await r.text();
     if (!r.ok) throw new OberthError(`${path}: ${(() => { try { return JSON.parse(text).error; } catch { return text || `HTTP ${r.status}`; } })()}`, 2, r.status);
@@ -71,9 +75,9 @@ export async function localDoctor(): Promise<DoctorResult> {
   const pkg = (() => { try { return JSON.parse(readFileSync(`${REPO_DIR}/package.json`, 'utf8')); } catch { return {}; } })();
   const report = await diagnose(realProbes({
     version: pkg.version, repoDir: REPO_DIR, home: homedir(), label: LABEL, port: config.port, proxyPort: config.proxyPort,
-    logDir: config.logDir, stateDir: config.stateDir, configFile: config.file, configProblems: config.problems,
+    logDir: config.logDir, serviceLog: serviceLogPath(config.logDir), stateDir: config.stateDir, configFile: config.file, configProblems: config.problems, brew: BREW,
   }));
-  const log = lastLines(`${config.logDir}/service.log`, 40);
+  const log = lastLines(serviceLogPath(config.logDir), 40);
   return { report, text: formatReport(report), local: true, ...(pkg.bugs?.url ? { issueUrl: issueUrl(pkg.bugs.url, report, log, homedir(), userInfo().username) } : {}) };
 }
 

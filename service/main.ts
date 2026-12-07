@@ -11,7 +11,7 @@ import { assistantOf } from './assistant.ts';
 import { ensureToken } from './auth.ts';
 import { readBackupStatus } from './backupstatus.ts';
 import { baseEnv } from './commands.ts';
-import { applyConfig, basePath, config, loadConfig, REPO_DIR, resolveNodeBin, watchConfig, writeProjectSettings } from './config.ts';
+import { applyConfig, basePath, config, loadConfig, REPO_DIR, resolveNodeBin, serviceLogPath, watchConfig, writeProjectSettings } from './config.ts';
 import { discoverProjects } from './discover.ts';
 import { EDITORS, editorOf } from './editors.ts';
 import { makeEffects } from './effects.ts';
@@ -169,11 +169,11 @@ app = createApp({
   version: ownVersion(),
   configFile: config.file,
   doctor: (facts) => diagnose(realProbes({
-    version: ownVersion(), repoDir: REPO_DIR, home: homedir(), label: process.env.OBERTH_LABEL ?? 'local.oberth', port: config.port, proxyPort: config.proxyPort,
-    logDir: config.logDir, stateDir: config.stateDir, configFile: config.file, configProblems: ui.problems, pathEnv, inService: true,
+    version: ownVersion(), repoDir: REPO_DIR, home: homedir(), brew: process.env.OBERTH_BREW === '1', label: process.env.OBERTH_BREW === '1' ? 'homebrew.mxcl.oberth' : process.env.OBERTH_LABEL ?? 'local.oberth', port: config.port, proxyPort: config.proxyPort,
+    logDir: config.logDir, serviceLog: serviceLogPath(config.logDir), stateDir: config.stateDir, configFile: config.file, configProblems: ui.problems, pathEnv, inService: true,
   }), facts),
   ...(ownPackage().bugs?.url ? { issues: ownPackage().bugs!.url } : {}),
-  serviceLog: (n) => serviceLogTail(join(config.logDir, 'service.log'), n),
+  serviceLog: (n) => serviceLogTail(serviceLogPath(config.logDir), n),
   live: new LiveChecker(),
   ...(on.recall ? {
     recall: new Recall({

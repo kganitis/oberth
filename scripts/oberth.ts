@@ -17,12 +17,13 @@
 //   oberth launch [id|path] [--open]
 //   oberth stop   [id|path]
 //   oberth output [id|path] [--lines N] [--previous]   (log is an older name for it)
+//   oberth setup                 installs the rest after brew install (or reinstalls from a clone, as scripts/install.sh)
 //   oberth doctor                checks Oberth itself: the service, Node, config.json, the menu bar app, the Claude sources
 //   oberth report [--print]      opens a GitHub bug report filled in from doctor, for you to read and submit
 // A path (or no argument: the current folder) is resolved to the project that contains it.
 //   oberth --version
 // Claude sessions get the same as tools from the MCP server, scripts/mcp.ts.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { doctorFailed } from '../service/doctor.ts';
 import * as ops from './client.ts';
@@ -109,6 +110,13 @@ async function run(cmd: string | undefined, rest: string[]): Promise<string | un
     case 'log': { // log: its name until 2026-11-13, kept so old habits and notes still work
       const { pos, opts } = flags(rest, ['lines', 'previous']);
       return ops.output(ctx, pos[0], opts.lines ? Number(opts.lines) : undefined, opts.previous === true);
+    }
+    case 'setup': {
+      // a Homebrew install: the menu bar app, the MCP registration and brew services; a clone: the same as install.sh
+      const child = spawn('bash', [new URL('./install.sh', import.meta.url).pathname, ...(ops.BREW ? ['--brew'] : [])], { stdio: 'inherit' });
+      const code = await new Promise<number>((done) => child.on('exit', (c) => done(c ?? 1)));
+      if (code) process.exit(code);
+      return;
     }
     case 'doctor': {
       const r = await ops.doctor(ctx);

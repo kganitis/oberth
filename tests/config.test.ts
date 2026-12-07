@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyConfig, cleanSettingsPatch, excluded, loadConfig, parseConfig, projectId, rootOf, stateDirOf, watchConfig, writeProjectSettings } from '../service/config.ts';
+import { applyConfig, cleanSettingsPatch, excluded, loadConfig, parseConfig, projectId, rootOf, serviceLogPath, stateDirOf, watchConfig, writeProjectSettings } from '../service/config.ts';
 import { makeTree } from './fixtures/tree.ts';
 
 const H = '/Users/someone';
@@ -239,4 +239,9 @@ test('mcp: "full" by default, "read-only" when asked, anything else said and lef
   const bad = parse({ mcp: 'readonly' });
   assert.equal(bad.mcp, 'full');
   assert.deepEqual(bad.problems, ['mcp: must be "full" or "read-only"']);
+});
+
+test('the service log is in the logs folder unless OBERTH_SERVICE_LOG says where (a Homebrew install)', () => {
+  assert.equal(serviceLogPath('/logs', {}), '/logs/service.log');
+  assert.equal(serviceLogPath('/logs', { OBERTH_SERVICE_LOG: '/opt/homebrew/var/log/oberth.log' }), '/opt/homebrew/var/log/oberth.log');
 });

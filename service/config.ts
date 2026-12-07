@@ -188,6 +188,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, h = home): Ober
 
 export const config: OberthConfig = loadConfig();
 
+/** Where the service's own output goes: the logs folder, or where Homebrew's service definition puts it (OBERTH_SERVICE_LOG). */
+export const serviceLogPath = (logDir: string, env: NodeJS.ProcessEnv = process.env): string => env.OBERTH_SERVICE_LOG || join(logDir, 'service.log');
+
 // ---------- changes while running ----------
 
 /** What decides which parts run and where they listen: a change to these waits for a restart. */

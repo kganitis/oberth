@@ -7,6 +7,7 @@ Notable changes to Oberth. The format follows [Keep a Changelog](https://keepach
 ### Added
 
 - `oberth doctor` checks Oberth itself (the service, its launch agent and Node, `config.json`, the menu bar app, the `oberth` command, the MCP registration, the Claude sources, the search index and the service log) and gives a fix for each problem. It works while the service is down. The dashboard shows the same under Settings, in Health, and agents get it as the `doctor` MCP tool.
+- A Homebrew tap: `brew install kganitis/oberth/oberth`, then `oberth setup` builds the menu bar app, registers the MCP server and starts Oberth with `brew services`. The tap follows each release by itself.
 - `oberth report`, and Report a problem in Health, open a GitHub bug report filled in from doctor and the end of the service log, with your home folder, user name and emails taken out, for you to read and submit.
 
 ## [0.9.0] - 2026-12-07

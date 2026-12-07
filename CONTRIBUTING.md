@@ -38,4 +38,4 @@ Oberth follows [semantic versioning](https://semver.org). Before 1.0, a minor ve
 bash scripts/release.sh 0.9.1
 ```
 
-It runs the checks, moves the Unreleased notes into the new version's section, bumps `package.json`, commits and tags. Pushing the tag (`git push origin main --follow-tags`) has CI test it again and publish the GitHub release with those notes. The installer always fetches the newest tag.
+It runs the checks, moves the Unreleased notes into the new version's section, bumps `package.json`, commits and tags. Pushing the tag (`git push origin main --follow-tags`) has CI test it again and publish the GitHub release with those notes. The one-line installer always fetches the newest tag, and the Homebrew tap moves to it within a day, after installing and testing it.

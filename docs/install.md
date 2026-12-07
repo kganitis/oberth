@@ -3,11 +3,30 @@
 ## Requirements
 
 - macOS (Apple silicon or Intel).
-- [Node.js](https://nodejs.org) 22.18 or newer, from nodejs.org, Homebrew or nvm. Oberth runs its TypeScript directly, so there is no build step.
+- [Node.js](https://nodejs.org) 22.18 or newer, from nodejs.org, Homebrew or nvm (Homebrew installs it for you with the formula). Oberth runs its TypeScript directly, so there is no build step.
 - The Xcode Command Line Tools, for git and for building the menu bar app: `xcode-select --install`.
 - Optional: [ripgrep](https://github.com/BurntSushi/ripgrep) (`brew install ripgrep`) for search across projects, the [GitHub CLI](https://cli.github.com) signed in for stars and issues on released projects, and Claude Code with the Claude desktop app for the assistant features.
 
-## Install
+## Install with Homebrew
+
+```bash
+brew install kganitis/oberth/oberth
+oberth setup
+```
+
+`oberth setup` asks which folder holds your projects, builds the menu bar app into `~/Applications` with a login item, registers the MCP server with Claude Code if you have it, and starts Oberth with `brew services`. If Oberth was installed before with the one-line installer, setup removes that copy's launch agent and `~/.local/bin/oberth` so the two don't fight over the port; delete `~/.oberth` afterwards.
+
+To update, run `brew upgrade oberth`, then `oberth setup` again to rebuild the menu bar app. To uninstall:
+
+```bash
+brew services stop oberth
+bash "$(brew --prefix oberth)/libexec/scripts/uninstall.sh"
+brew uninstall oberth
+```
+
+With Homebrew, Oberth's code is in `$(brew --prefix oberth)/libexec`, the service's log is `$(brew --prefix)/var/log/oberth.log`, and the state folder is the same as below.
+
+## Install with the one-line installer
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kganitis/oberth/main/scripts/get.sh | bash
@@ -29,7 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/kganitis/oberth/main/scripts/get.sh
 
 ## What it writes
 
-Oberth never writes inside your projects. The installer writes:
+Oberth never writes inside your projects. The one-line installer writes:
 
 | Where | What |
 |---|---|

@@ -15,6 +15,8 @@ export interface DoctorReport { version: string; node: string; macos: string; di
 
 export interface Probes {
   version?: string;
+  /** installed with Homebrew: brew services runs it, and `oberth setup` does the rest */
+  brew?: boolean;
   /** Oberth's folder, shown with ~ */
   repoDir: string;
   home: string;
@@ -22,6 +24,8 @@ export interface Probes {
   port: number;
   proxyPort: number;
   logDir: string;
+  /** the service's own log */
+  serviceLog: string;
   stateDir: string;
   configFile: string;
   configProblems: string[];
@@ -61,8 +65,8 @@ const isErrorLine = (l: string): boolean => /\b(error|exception|uncaught|unhandl
 export async function diagnose(p: Probes, facts?: ServiceFacts): Promise<DoctorReport> {
   const checks: Check[] = [];
   const add = (c: Check) => checks.push(c);
-  const kick = `launchctl kickstart -k gui/$UID/${p.label}`;
-  const install = `bash ${tilde(p.repoDir, p.home)}/scripts/install.sh`;
+  const kick = p.brew ? 'brew services restart oberth' : `launchctl kickstart -k gui/$UID/${p.label}`;
+  const install = p.brew ? 'oberth setup' : `bash ${tilde(p.repoDir, p.home)}/scripts/install.sh`;
   const [up, agent, app, mcp, macos] = await Promise.all([p.serviceUp(), p.agent(), p.app(), p.mcp(), p.macos()]);
 
   // the service and what keeps it running
@@ -71,11 +75,11 @@ export async function diagnose(p: Probes, facts?: ServiceFacts): Promise<DoctorR
     const holder = await p.portHolder(p.port);
     add(holder && !/^node$/i.test(holder)
       ? { id: 'service', label: 'Service', state: 'fail', detail: `not answering: port ${p.port} is held by ${holder}`, fix: `set "port" in config.json to a free one, then run ${install}` }
-      : { id: 'service', label: 'Service', state: 'fail', detail: `not answering on port ${p.port}`, fix: `${kick}, then read ~/Library/Logs/oberth/service.log if it stops again` });
+      : { id: 'service', label: 'Service', state: 'fail', detail: `not answering on port ${p.port}`, fix: `${kick}, then read ${tilde(p.serviceLog, p.home)} if it stops again` });
   }
   if (!agent.plist) add({ id: 'agent', label: 'Launch agent', state: 'fail', detail: `not installed (${p.label})`, fix: install });
-  else if (!agent.loaded) add({ id: 'agent', label: 'Launch agent', state: 'fail', detail: `installed but not loaded (${p.label})`, fix: `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/${p.label}.plist` });
-  else add({ id: 'agent', label: 'Launch agent', state: agent.running ? 'ok' : 'warn', detail: agent.running ? `${p.label}, starts at login` : `${p.label} is loaded but not running`, ...(agent.running ? {} : { fix: kick }) });
+  else if (!agent.loaded) add({ id: 'agent', label: 'Launch agent', state: 'fail', detail: `installed but not loaded (${p.label})`, fix: p.brew ? kick : `launchctl bootstrap gui/$UID ~/Library/LaunchAgents/${p.label}.plist` });
+  else add({ id: 'agent', label: 'Launch agent', state: agent.running ? 'ok' : 'warn', detail: agent.running ? `${p.brew ? 'brew services' : p.label}, starts at login` : `${p.label} is loaded but not running`, ...(agent.running ? {} : { fix: kick }) });
 
   if (agent.node) {
     const v = await p.nodeVersionAt(agent.node);
@@ -104,7 +108,7 @@ export async function diagnose(p: Probes, facts?: ServiceFacts): Promise<DoctorR
   if (!app.installed) add({ id: 'app', label: 'Menu bar app', state: 'warn', detail: 'not installed', fix: `${install} (it needs the Xcode Command Line Tools: xcode-select --install)` });
   else if (p.version && app.version && app.version !== p.version) add({ id: 'app', label: 'Menu bar app', state: 'warn', detail: `version ${app.version}, but Oberth is ${p.version}`, fix: install });
   else add({ id: 'app', label: 'Menu bar app', state: app.running ? 'ok' : 'warn', detail: app.running ? 'running' : 'installed but not running', ...(app.running ? {} : { fix: 'open ~/Applications/Oberth.app' }) });
-  add(p.cli() ? { id: 'cli', label: 'oberth command', state: 'ok', detail: '~/.local/bin/oberth' } : { id: 'cli', label: 'oberth command', state: 'warn', detail: 'not installed', fix: install });
+  if (!p.brew) add(p.cli() ? { id: 'cli', label: 'oberth command', state: 'ok', detail: '~/.local/bin/oberth' } : { id: 'cli', label: 'oberth command', state: 'warn', detail: 'not installed', fix: install });
   if (mcp === 'no-claude') add({ id: 'mcp', label: 'MCP server', state: 'off', detail: 'Claude Code not found; other agents can add scripts/mcp.ts' });
   else add(mcp === 'registered' ? { id: 'mcp', label: 'MCP server', state: 'ok', detail: "registered with Claude Code as 'oberth'" } : { id: 'mcp', label: 'MCP server', state: 'warn', detail: 'not registered with Claude Code', fix: install });
 
@@ -125,7 +129,7 @@ export async function diagnose(p: Probes, facts?: ServiceFacts): Promise<DoctorR
   const tail = p.logTail(200);
   const errors = tail.filter(isErrorLine);
   add(errors.length
-    ? { id: 'log', label: 'Service log', state: 'warn', detail: `${errors.length === 1 ? 'one error line' : `${errors.length} error lines`} in its last ${tail.length} lines; the latest: ${errors[errors.length - 1].slice(0, 160)}`, fix: 'tail -50 ~/Library/Logs/oberth/service.log' }
+    ? { id: 'log', label: 'Service log', state: 'warn', detail: `${errors.length === 1 ? 'one error line' : `${errors.length} error lines`} in its last ${tail.length} lines; the latest: ${errors[errors.length - 1].slice(0, 160)}`, fix: `tail -50 "${tilde(p.serviceLog, p.home)}"` }
     : { id: 'log', label: 'Service log', state: 'ok', detail: tail.length ? 'no errors lately' : 'empty' });
 
   return { version: p.version ?? 'unknown', node: p.nodeVersion, macos, dir: tilde(p.repoDir, p.home), checks };
@@ -200,7 +204,8 @@ export function lastLines(file: string, n: number, bytes = 65_536): string[] {
 
 export interface RealProbeOpts {
   version?: string; repoDir: string; home: string; label: string; port: number; proxyPort: number;
-  logDir: string; stateDir: string; configFile: string; configProblems: string[];
+  logDir: string; serviceLog: string; stateDir: string; configFile: string; configProblems: string[];
+  brew?: boolean;
   /** the PATH to look for tools on (the service's own, which install.sh sets) */
   pathEnv?: string;
   /** the service itself is asking, so it is up */
@@ -212,8 +217,8 @@ export function realProbes(o: RealProbeOpts): Probes {
   const plist = join(o.home, 'Library/LaunchAgents', `${o.label}.plist`);
   const appDir = join(o.home, 'Applications/Oberth.app');
   return {
-    version: o.version, repoDir: o.repoDir, home: o.home, label: o.label, port: o.port, proxyPort: o.proxyPort,
-    logDir: o.logDir, stateDir: o.stateDir, configFile: o.configFile, configProblems: o.configProblems,
+    version: o.version, brew: o.brew, repoDir: o.repoDir, home: o.home, label: o.label, port: o.port, proxyPort: o.proxyPort,
+    logDir: o.logDir, serviceLog: o.serviceLog, stateDir: o.stateDir, configFile: o.configFile, configProblems: o.configProblems,
     nodeVersion: process.version,
     macos: async () => (await run('sw_vers', ['-productVersion'])).out.trim() || 'unknown',
     async agent() {
@@ -244,6 +249,6 @@ export function realProbes(o: RealProbeOpts): Probes {
       return (await run(claude, ['mcp', 'get', 'oberth'], 10_000)).ok ? 'registered' : 'missing';
     },
     has: (cmd) => onPath(cmd, o.pathEnv ?? process.env.PATH),
-    logTail: (n) => lastLines(join(o.logDir, 'service.log'), n),
+    logTail: (n) => lastLines(o.serviceLog, n),
   };
 }

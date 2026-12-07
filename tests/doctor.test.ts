@@ -15,7 +15,7 @@ function probes(over: Partial<Probes> = {}): Probes {
   writeFileSync(configFile, '{}');
   return {
     version: '0.9.0', repoDir: `${HOME}/.oberth`, home: HOME, label: 'local.oberth', port: 7777, proxyPort: 7700,
-    logDir: dir, stateDir: dir, configFile, configProblems: [], nodeVersion: 'v22.20.0',
+    logDir: dir, serviceLog: join(dir, 'service.log'), stateDir: dir, configFile, configProblems: [], nodeVersion: 'v22.20.0',
     macos: async () => '26.1',
     agent: async () => ({ plist: true, loaded: true, running: true, pid: 42, node: '/opt/homebrew/bin/node' }),
     nodeVersionAt: async () => 'v22.20.0',
@@ -137,4 +137,12 @@ test('oberth doctor asks the service, and checks from here when it is down or ol
   assert.equal((await doctor({ api: api(new OberthError("Oberth service isn't running")), cwd: '/' }, local)).text, 'checked here');
   assert.equal((await doctor({ api: api(new OberthError('/api/doctor: not found', 2, 404)), cwd: '/' }, local)).text, 'checked here');
   await assert.rejects(doctor({ api: api(new OberthError('/api/doctor: forbidden', 2, 403)), cwd: '/' }, local), /forbidden/);
+});
+
+test('a Homebrew install gets Homebrew fixes, and no check for the ~/.local/bin command', async () => {
+  const r = await diagnose(probes({ brew: true, serviceUp: async () => false, app: async () => ({ installed: false, running: false }), serviceLog: '/opt/homebrew/var/log/oberth.log' }));
+  assert.match(check(r, 'service')!.fix!, /^brew services restart oberth, then read \/opt\/homebrew\/var\/log\/oberth\.log/);
+  assert.match(check(r, 'app')!.fix!, /^oberth setup/);
+  assert.equal(check(r, 'cli'), undefined);
+  assert.equal(check(r, 'agent')!.detail, 'brew services, starts at login');
 });

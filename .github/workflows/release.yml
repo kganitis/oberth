@@ -35,7 +35,7 @@ jobs:
           [ -s notes.md ] || { echo "CHANGELOG.md has no section for $VERSION"; exit 1; }
           cat >> notes.md <<NOTES
 
-          **Install or update:** \`curl -fsSL https://raw.githubusercontent.com/kganitis/oberth/main/scripts/get.sh | bash\`
+          **Install or update** with Homebrew (the tap follows within a day): \`brew install kganitis/oberth/oberth && oberth setup\`, or \`brew upgrade oberth && oberth setup\`. Without Homebrew: \`curl -fsSL https://raw.githubusercontent.com/kganitis/oberth/main/scripts/get.sh | bash\`
           NOTES
       - name: Publish the release
         env:
