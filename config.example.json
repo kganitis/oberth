@@ -12,6 +12,7 @@
   "editor": "vscode",
   "assistant": "claude",
   "modules": { "outside": true, "backup": false },
+  "mcp": "full",
   "port": 7777,
   "proxyPort": 7700
 }

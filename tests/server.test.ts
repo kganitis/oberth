@@ -988,6 +988,9 @@ test('config: how many folders are left out, never their names; Settings can sho
   const r = await s.call('GET', '/api/config');
   const c = JSON.parse(r.body);
   assert.deepEqual([c.excluded, c.configFile, c.version], [2, '/cfg/config.json', '9.9.9']);
+  assert.equal(c.mcp, 'full');
+  const ro = JSON.parse((await setup({ ui: { editor: { id: 'vscode', label: 'VS Code' }, browser: 'Safari', modules: {}, mcp: 'read-only' } }).call('GET', '/api/config')).body);
+  assert.equal(ro.mcp, 'read-only');
   assert.ok(!r.body.includes('private-one') && !r.body.includes('private-two'));
   assert.equal((await s.post('/api/config/reveal')).status, 200);
   assert.deepEqual(s.editor, ['reveal /cfg/config.json']);

@@ -232,3 +232,11 @@ test('watchConfig: a watcher that fails is logged and started again, with one ca
   } finally { stop(); }
 });
 
+
+test('mcp: "full" by default, "read-only" when asked, anything else said and left at full', () => {
+  assert.equal(parse({}).mcp, 'full');
+  assert.equal(parse({ mcp: 'read-only' }).mcp, 'read-only');
+  const bad = parse({ mcp: 'readonly' });
+  assert.equal(bad.mcp, 'full');
+  assert.deepEqual(bad.problems, ['mcp: must be "full" or "read-only"']);
+});

@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Api, type Ctx, OberthError, agenda, idea, ideaNote, ideas, launch, resolveProject, setSettings, settings, show, stop } from '../scripts/client.ts';
-import { createMcp } from '../scripts/mcpserver.ts';
+import { createMcp, WRITE_TOOL_NAMES } from '../scripts/mcpserver.ts';
 
 const proj = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, kind: 'app', status: 'stopped', foreign: [], ...extra });
 
@@ -263,4 +264,50 @@ test('agenda lists what was put off with Later, with when it comes back', async 
   const later = { key: 'git:app:unpushed', where: 'App', title: '1 commit not pushed', laterUntil: Date.parse('2026-11-28T12:00:00Z') };
   const c = { api: { get: async () => ({ needs: [], look: [], later: [later], count: 0, health: {} }), post: async () => ({}), text: async () => '' } } as unknown as Ctx;
   assert.equal(await agenda(c), 'Put off with Later (1)\n  App: 1 commit not pushed (back 2026-11-28)\nNothing else is waiting for you.');
+});
+
+test('read-only leaves out every tool that changes something, refuses them by name, and says so in the instructions', async () => {
+  const { ctx } = devTree();
+  const posts: [string, unknown][] = [];
+  const api = fakeApi({ '/api/projects': [proj('app')] }, posts);
+  const full: any = await createMcp(ctx(api), '1', () => {})(rpc(1, 'tools/list'));
+  // the names the instructions and refusals give are exactly the tools not marked read-only
+  assert.deepEqual(full.result.tools.filter((t: any) => !t.annotations.readOnlyHint).map((t: any) => t.name).sort(), [...WRITE_TOOL_NAMES].sort());
+
+  const handle = createMcp(ctx(api), '1', () => {}, { readOnly: true });
+  const { result }: any = await handle(rpc(2, 'tools/list'));
+  assert.deepEqual(result.tools.map((t: any) => t.name).sort(), ['agenda', 'asks', 'ideas', 'output', 'project', 'projects', 'recap', 'search']);
+  assert.ok(result.tools.every((t: any) => t.annotations.readOnlyHint));
+  for (const [i, name] of WRITE_TOOL_NAMES.entries()) {
+    const r: any = await handle(rpc(10 + i, 'tools/call', { name, arguments: { project: 'app', text: 'x', title: 'x', next: 'x' } }));
+    assert.equal(r.result.isError, true, name);
+    assert.match(r.result.content[0].text, /read-only in this session/);
+  }
+  assert.deepEqual(posts, [], 'nothing reached the service');
+  assert.match(((await handle(rpc(30, 'tools/call', { name: 'projects', arguments: {} }))) as any).result.content[0].text, /^app/);
+
+  const init: any = await handle(rpc(31, 'initialize', { protocolVersion: '2025-06-18' }));
+  assert.match(init.result.instructions, /read-only here/);
+  assert.match(init.result.instructions, /private-one/);
+  assert.doesNotMatch(init.result.instructions, /with set_about|use launch/);
+});
+
+/** Starts the real scripts/mcp.ts with a state folder of its own and returns the tool names it lists. */
+async function listedBy(args: string[], configJson?: unknown): Promise<string[]> {
+  const state = mkdtempSync(join(tmpdir(), 'mcp-state-'));
+  if (configJson) writeFileSync(join(state, 'config.json'), JSON.stringify(configJson));
+  const child = spawn(process.execPath, [new URL('../scripts/mcp.ts', import.meta.url).pathname, ...args], { env: { ...process.env, OBERTH_STATE_DIR: state }, stdio: ['pipe', 'pipe', 'ignore'] });
+  child.stdin.write(`${JSON.stringify(rpc(1, 'tools/list'))}\n`);
+  const line = await new Promise<string>((resolve) => { let buf = ''; child.stdout.on('data', (d) => { buf += d; const nl = buf.indexOf('\n'); if (nl >= 0) resolve(buf.slice(0, nl)); }); });
+  child.kill();
+  return JSON.parse(line).result.tools.map((t: any) => t.name);
+}
+
+test('scripts/mcp.ts is read-only with --read-only or config.json\'s "mcp": "read-only", and full otherwise', async () => {
+  assert.ok((await listedBy([])).includes('launch'));
+  assert.ok((await listedBy([], { mcp: 'full' })).includes('set_about'));
+  assert.ok(!(await listedBy(['--read-only'])).includes('launch'));
+  assert.ok(!(await listedBy([], { mcp: 'read-only' })).includes('idea'));
+  // the flag only takes tools away
+  assert.ok(!(await listedBy(['--read-only'], { mcp: 'full' })).includes('stop'));
 });

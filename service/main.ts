@@ -45,7 +45,7 @@ const defaults = config.projects;
 const assistant = assistantOf(config.assistant);
 // what effects and the pages read: the same objects throughout, changed in place by settle()
 const fx = { browser: config.browser, editor: editorOf(config.editor), assistant };
-const ui = { editor: { id: fx.editor.id, label: fx.editor.label }, browser: config.browser, modules: { ...on }, problems: [] as string[] };
+const ui = { editor: { id: fx.editor.id, label: fx.editor.label }, browser: config.browser, modules: { ...on }, problems: [] as string[], mcp: config.mcp as string };
 let restart: string[] = [];
 /** why the latest config.json couldn't be taken up, while that lasts */
 let unreadable: string | undefined;
@@ -55,7 +55,7 @@ let hadGood = !config.unreadable;
 function settle() {
   const editor = editorOf(config.editor);
   fx.browser = config.browser; fx.editor = editor;
-  ui.editor = { id: editor.id, label: editor.label }; ui.browser = config.browser;
+  ui.editor = { id: editor.id, label: editor.label }; ui.browser = config.browser; ui.mcp = config.mcp;
   ui.problems = [
     ...(unreadable ? [`${unreadable.replace(/; using the defaults$/, '')}; ${hadGood ? 'still running with the last good settings' : 'using the defaults'}`] : config.problems),
     ...(EDITORS.some((e) => e.id === config.editor) ? [] : [`editor: "${config.editor}" isn't one of ${EDITORS.map((e) => e.id).join(', ')}; using ${editor.label}`]),

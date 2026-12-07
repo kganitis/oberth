@@ -87,7 +87,7 @@ export interface AppDeps {
   /** the port this service listens on (7777) */
   port?: number;
   /** what the pages and the menu bar need to know about the setup, from config.json */
-  ui?: { editor: { id: string; label: string }; browser: string; modules: Record<string, boolean>; problems?: string[] };
+  ui?: { editor: { id: string; label: string }; browser: string; modules: Record<string, boolean>; problems?: string[]; mcp?: string };
   /** Oberth itself, which isn't one of its projects but can have ideas filed against it */
   self?: { id: string; name: string; dir: string };
   /** whether the stable-address proxy (proxy.ts) is listening, and on which port; absent means it isn't */
@@ -174,6 +174,7 @@ export function createApp(deps: AppDeps) {
     editor: deps.ui?.editor ?? { id: 'vscode', label: 'VS Code' },
     browser: deps.ui?.browser ?? 'Safari',
     modules: deps.ui?.modules ?? {},
+    mcp: deps.ui?.mcp ?? 'full',
     roots: roots.map((r) => ({ label: r.label, path: rootLabel(r) })),
     // how many folders are left out, never which: their names stay out of every page
     excluded: (deps.exclude ?? []).length,

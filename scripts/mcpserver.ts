@@ -7,10 +7,26 @@ export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 import { config, rootLabel } from '../service/config.ts';
 
-/** What a session is told about Oberth: written from the setup, so its folders and exclusions are the person's own. */
-export function instructions(ctx: Pick<ops.Ctx, 'roots' | 'exclude'> = {}): string {
+/**
+ * What a session is told about Oberth: written from the setup, so its folders and exclusions are the person's own.
+ * Read-only, it is told what it can read and to leave changes to the owner.
+ */
+export function instructions(ctx: Pick<ops.Ctx, 'roots' | 'exclude'> = {}, readOnly = false): string {
   const roots = (ctx.roots ?? config.roots).map(rootLabel).join(', ');
   const exclude = ctx.exclude ?? config.exclude;
+  const left = exclude.length ? `
+- These folders are left out of Oberth on purpose: never mention them there: ${exclude.join(', ')}.` : '';
+  if (readOnly) {
+    return `Oberth is the Dev Project Console on the owner's Mac: it lists every project in ${roots}, starts and stops their dev servers, and keeps what the owner wrote about each one (its About), what is waiting for them (the Agenda), their notebook of ideas (Ideas), and a searchable history of code, docs, Abouts, ideas and past assistant sessions.
+
+These tools are read-only here: the owner set them so, and the tools that change anything (${WRITE_TOOL_NAMES.join(', ')}) are left out. When something in Oberth should change (an About, a setting, an ask, an idea, a dev server to start or stop), say so to the owner instead.
+
+A project argument is an id from the projects tool or a folder path; left out, it is the project this session runs in.
+
+- Before solving something that may have been solved in another project, try search.
+- Picking up a paused project: recap says where it was left.
+- output reads a dev server's log, and the run before it; project shows what Oberth knows about one project.${left}`;
+  }
   return `Oberth is the Dev Project Console on the owner's Mac: it lists every project in ${roots}, starts and stops their dev servers, and keeps what the owner wrote about each one (its About), what is waiting for them (the Agenda), their notebook of ideas (Ideas), and a searchable history of code, docs, Abouts, ideas and past assistant sessions.
 
 A project argument is an id from the projects tool or a folder path; left out, it is the project this session runs in.
@@ -27,6 +43,8 @@ A project argument is an id from the projects tool or a folder path; left out, i
 }
 
 const project = { type: 'string', description: 'Project id or folder path. Defaults to the project this session runs in.' };
+/** The tools that change something: launch and stop servers, write Abouts, settings, asks and ideas. Read-only leaves them out. */
+export const WRITE_TOOL_NAMES = ['launch', 'stop', 'check', 'set_about', 'set_settings', 'ask', 'close_ask', 'idea'];
 const READ = { readOnlyHint: true, openWorldHint: false };
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
@@ -200,15 +218,22 @@ export function tools(ctx: ops.Ctx): Tool[] {
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };
 type Out = Record<string, unknown>;
 
-/** Answers one JSON-RPC message (undefined for a notification); notify sends progress while a long tool runs. */
-export function createMcp(ctx: ops.Ctx, version: string, notify: (msg: Out) => void) {
-  const all = tools(ctx);
+/**
+ * Answers one JSON-RPC message (undefined for a notification); notify sends progress while a long tool runs.
+ * readOnly (config.json "mcp": "read-only", or mcp.ts --read-only) leaves out every tool that changes something.
+ */
+export function createMcp(ctx: ops.Ctx, version: string, notify: (msg: Out) => void, o: { readOnly?: boolean } = {}) {
+  const readOnly = !!o.readOnly;
+  const all = tools(ctx).filter((t) => !readOnly || t.annotations.readOnlyHint);
   const byName = new Map(all.map((t) => [t.name, t]));
   const reply = (id: Msg['id'], result: unknown): Out => ({ jsonrpc: '2.0', id, result });
   const error = (id: Msg['id'], code: number, message: string): Out => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
   async function call(id: Msg['id'], params: any): Promise<Out> {
     const tool = byName.get(params?.name);
+    if (!tool && readOnly && WRITE_TOOL_NAMES.includes(params?.name)) {
+      return reply(id, { content: [{ type: 'text', text: `Oberth's tools are read-only in this session, so ${params.name} isn't available. Say what should change to the owner instead.` }], isError: true });
+    }
     if (!tool) return error(id, -32602, `Unknown tool: ${params?.name}`);
     const token = params?._meta?.progressToken;
     let n = 0;
@@ -240,7 +265,7 @@ export function createMcp(ctx: ops.Ctx, version: string, notify: (msg: Out) => v
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'oberth', title: 'Oberth', version },
-          instructions: instructions(ctx),
+          instructions: instructions(ctx, readOnly),
         });
       }
       case 'ping': return reply(msg.id, {});

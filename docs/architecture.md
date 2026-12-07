@@ -83,7 +83,7 @@ Colours have one meaning each: orange is Needs you only, green is live (running,
 
 ## The command line and the MCP server
 
-`scripts/client.ts` holds every operation once, returning text. `scripts/oberth.ts` is the CLI on top of it and `scripts/mcp.ts` (protocol in `scripts/mcpserver.ts`, written by hand with no SDK) the MCP server. Both go through the HTTP API with the token, so the API's rules hold for them too. `check` and `launch` launch without opening a browser and wait up to 3 minutes. The MCP server runs in the agent session's folder, which is how a tool with no project argument finds its project, and its instructions are written from your config.
+`scripts/client.ts` holds every operation once, returning text. `scripts/oberth.ts` is the CLI on top of it and `scripts/mcp.ts` (protocol in `scripts/mcpserver.ts`, written by hand with no SDK) the MCP server. Both go through the HTTP API with the token, so the API's rules hold for them too. `check` and `launch` launch without opening a browser and wait up to 3 minutes. The MCP server runs in the agent session's folder, which is how a tool with no project argument finds its project, and its instructions are written from your config. `"mcp": "read-only"` in `config.json`, or `--read-only` after the script's path, leaves out every tool that changes something (those not marked `readOnlyHint`), refuses them by name, and gives instructions that say so.
 
 ## Security
 

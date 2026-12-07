@@ -14,6 +14,9 @@ export const MODULES = ['agenda', 'logbook', 'recall', 'ideas', 'outside', 'prox
 export type ModuleName = (typeof MODULES)[number];
 export const ASSISTANTS = ['claude', 'none'] as const;
 export type AssistantId = (typeof ASSISTANTS)[number];
+/** What the MCP tools may do: everything, or only read (scripts/mcpserver.ts leaves out every tool that changes something). */
+export const MCP_MODES = ['full', 'read-only'] as const;
+export type McpMode = (typeof MCP_MODES)[number];
 
 export interface OberthConfig {
   roots: Root[];
@@ -33,6 +36,8 @@ export interface OberthConfig {
   backup: { log: string };
   /** whether Oberth itself counts: listed as a project when it lies in a root, its work in the Logbook and Recall, ideas for it */
   self: boolean;
+  /** the MCP tools: all of them, or only those that read; read when each MCP server starts, so it applies to sessions started after */
+  mcp: McpMode;
   /** where state, the token and config.json live, and where logs go; not read from the file */
   stateDir: string;
   logDir: string;
@@ -68,6 +73,7 @@ export function defaultConfig(stateDir: string, logDir: string, h = home): Omit<
     modules: { agenda: true, logbook: true, recall: true, ideas: true, outside: true, proxy: true, backup: false },
     backup: { log: join(h, 'Library/Logs/backup.log') },
     self: true,
+    mcp: 'full',
     stateDir, logDir,
   };
 }
@@ -84,7 +90,7 @@ export function parseConfig(raw: unknown, stateDir: string, logDir: string, h = 
   const problems: string[] = [];
   if (raw === undefined) return { ...c, problems };
   if (!isObj(raw)) return { ...c, problems: ['config.json is not a JSON object; using the defaults'] };
-  const known = new Set(['$schema', 'roots', 'exclude', 'projects', 'port', 'proxyPort', 'browser', 'editor', 'assistant', 'modules', 'backup', 'self']);
+  const known = new Set(['$schema', 'roots', 'exclude', 'projects', 'port', 'proxyPort', 'browser', 'editor', 'assistant', 'modules', 'backup', 'self', 'mcp']);
   for (const k of Object.keys(raw)) if (!known.has(k)) problems.push(`unknown field "${k}" (ignored)`);
 
   if (raw.roots !== undefined) {
@@ -152,6 +158,10 @@ export function parseConfig(raw: unknown, stateDir: string, logDir: string, h = 
   if (raw.self !== undefined) {
     if (typeof raw.self === 'boolean') c.self = raw.self; else problems.push('self: must be true or false');
   }
+  if (raw.mcp !== undefined) {
+    if (MCP_MODES.includes(raw.mcp as McpMode)) c.mcp = raw.mcp as McpMode;
+    else problems.push(`mcp: must be ${MCP_MODES.map((m) => `"${m}"`).join(' or ')}`);
+  }
   return { ...c, problems };
 }
 
@@ -197,6 +207,7 @@ export function applyConfig(into: OberthConfig, next: OberthConfig): { restart: 
   into.exclude.splice(0, into.exclude.length, ...next.exclude);
   into.browser = next.browser;
   into.editor = next.editor;
+  into.mcp = next.mcp;
   into.problems = next.problems;
   return { restart: RESTART_FIELDS.filter((k) => JSON.stringify(into[k]) !== JSON.stringify(next[k])) };
 }

@@ -168,7 +168,7 @@ export const myAgent: Assistant = {
 
 The menu bar shows the assistant's own logo only for Claude; others get a generic one. Set `bundleId` to the assistant's app, if it has one, so the menu bar holds back Agenda notifications while that app is in front.
 
-**The MCP server for other agents.** `scripts/install.sh` registers Oberth's MCP server with Claude Code. Any other MCP client can use it as a stdio server: the command is the full path of `node` (`which node`), and the one argument is the full path of `scripts/mcp.ts` in this repository. Add it to the client's MCP configuration as its documentation describes.
+**The MCP server for other agents.** `scripts/install.sh` registers Oberth's MCP server with Claude Code. Any other MCP client can use it as a stdio server: the command is the full path of `node` (`which node`), and the one argument is the full path of `scripts/mcp.ts` in this repository. Add it to the client's MCP configuration as its documentation describes. For an agent that should only read, add `--read-only` as a second argument; `"mcp": "read-only"` in `config.json` does the same for every client (`docs/configuration.md`).
 
 ### D. Links and forges
 

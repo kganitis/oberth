@@ -24,9 +24,18 @@ A project's `name`, `liveUrl` and `openPort` can also be changed in the dashboar
 | `assistant` | `"claude"` | `"claude"` for Claude Code through the Claude desktop app, or `"none"`. Add others in `service/assistant.ts`. |
 | `modules` | all on but `backup` | Turn parts of Oberth off: `agenda`, `logbook`, `recall`, `ideas`, `outside`, `proxy`, `backup`. |
 | `backup` | `{ "log": "~/Library/Logs/backup.log" }` | The log the `backup` module reads (see below). |
+| `mcp` | `"full"` | `"read-only"` leaves out every MCP tool that changes something (`launch`, `stop`, `check`, `set_about`, `set_settings`, `ask`, `close_ask`, `idea`), so agent sessions can read Oberth but not change it. See below. |
 | `self` | `true` | Whether Oberth itself counts: listed as a project when its folder lies in a root (Launch runs the demo on port 7790), and its work in the Logbook, search and Ideas. |
 | `port` | `7777` | The dashboard and API, on `127.0.0.1` only. |
 | `proxyPort` | `7700` | The stable addresses, `http://<name>.localhost:<proxyPort>/`. |
+
+## Read-only MCP tools
+
+With `"mcp": "read-only"`, every session's Oberth tools can only read: projects, a project, the Agenda, asks, ideas, search, recap and a dev server's output. The tools that change something are left out of the list, a call to one by name gets a refusal, and the session is told to say what should change to you instead. The MCP server reads this when it starts, so it applies to sessions started after the change.
+
+To make only one agent's tools read-only, leave the field alone and register a second server for that agent with `--read-only` after the script's path, for example `claude mcp add oberth-readonly -- node <oberth>/scripts/mcp.ts --read-only` in that agent's own scope. The flag can only take tools away: with it, the field doesn't matter.
+
+This limits the tools, not what a process on your Mac can do. The CLI and the HTTP API, with the token from the state folder, still change things, so an agent that can run shell commands as you can still reach them.
 
 ## Roots and project ids
 
