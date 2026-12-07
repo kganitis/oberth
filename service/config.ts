@@ -357,11 +357,15 @@ const newer = (a: number[], b: number[]): number => {
   return 0;
 };
 
-/** Node bin dir from nvm: newest installed version matching the default alias, else newest installed. */
-export function resolveNodeBin(homeDir: string = home): string {
+/**
+ * Node's bin dir. From nvm: the newest installed version matching the default alias, else the newest installed.
+ * Without nvm: the first of Homebrew's (Apple silicon) and /usr/local/bin (the nodejs.org installer, Homebrew on Intel)
+ * that has node.
+ */
+export function resolveNodeBin(homeDir: string = home, plain: string[] = ['/opt/homebrew/bin', '/usr/local/bin']): string {
   const versionsDir = join(homeDir, '.nvm/versions/node');
   const installed = existsSync(versionsDir) ? readdirSync(versionsDir).filter((v) => /^v\d/.test(v)) : [];
-  if (installed.length === 0) return '/opt/homebrew/bin';
+  if (installed.length === 0) return plain.find((d) => existsSync(join(d, 'node'))) ?? plain[0];
   const aliasFile = join(homeDir, '.nvm/alias/default');
   const alias = existsSync(aliasFile) ? readFileSync(aliasFile, 'utf8').trim().replace(/^v/, '') : '';
   const prefix = /^\d+(\.\d+)*$/.test(alias) ? alias.split('.').map(Number) : null;

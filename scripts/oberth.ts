@@ -1,22 +1,24 @@
-// oberth: Oberth from any Claude session (or a terminal). Talks to the running service on 127.0.0.1:7777.
-//   node ~/Dev/oberth/scripts/oberth.ts list
-//   node ~/Dev/oberth/scripts/oberth.ts show   [id|path]
-//   node ~/Dev/oberth/scripts/oberth.ts check  [id|path]
-//   node ~/Dev/oberth/scripts/oberth.ts about  [id|path] [--description D] [--status S|none] [--next N] [--released WHERE | --not-released]
-//   node ~/Dev/oberth/scripts/oberth.ts settings [id|path] [--name N] [--live-url URL] [--open-port | --no-open-port]
-//   node ~/Dev/oberth/scripts/oberth.ts ask "what the owner must do" [--detail D] [--project id|path]
-//   node ~/Dev/oberth/scripts/oberth.ts asks   [id|path]
-//   node ~/Dev/oberth/scripts/oberth.ts done   <ask id>
-//   node ~/Dev/oberth/scripts/oberth.ts agenda
-//   node ~/Dev/oberth/scripts/oberth.ts search "some words" [--project id|path] [--kind code|docs|notes|ideas|sessions]
-//   node ~/Dev/oberth/scripts/oberth.ts idea   "title" [--note N] [--project id|path|oberth | --here]
-//   node ~/Dev/oberth/scripts/oberth.ts idea   <idea id> --note N
-//   node ~/Dev/oberth/scripts/oberth.ts ideas  [--project id|path | --here]
-//   node ~/Dev/oberth/scripts/oberth.ts recap  [id|path]
-//   node ~/Dev/oberth/scripts/oberth.ts launch [id|path] [--open]
-//   node ~/Dev/oberth/scripts/oberth.ts stop   [id|path]
-//   node ~/Dev/oberth/scripts/oberth.ts output [id|path] [--lines N] [--previous]   (log is an older name for it)
+// oberth: Oberth from a terminal or any agent session. Talks to the running service on 127.0.0.1:7777.
+// scripts/install.sh puts `oberth` on your PATH; `node <checkout>/scripts/oberth.ts` is the same.
+//   oberth list
+//   oberth show   [id|path]
+//   oberth check  [id|path]
+//   oberth about  [id|path] [--description D] [--status S|none] [--next N] [--released WHERE | --not-released]
+//   oberth settings [id|path] [--name N] [--live-url URL] [--open-port | --no-open-port]
+//   oberth ask "what the owner must do" [--detail D] [--project id|path]
+//   oberth asks   [id|path]
+//   oberth done   <ask id>
+//   oberth agenda
+//   oberth search "some words" [--project id|path] [--kind code|docs|notes|ideas|sessions]
+//   oberth idea   "title" [--note N] [--project id|path|oberth | --here]
+//   oberth idea   <idea id> --note N
+//   oberth ideas  [--project id|path | --here]
+//   oberth recap  [id|path]
+//   oberth launch [id|path] [--open]
+//   oberth stop   [id|path]
+//   oberth output [id|path] [--lines N] [--previous]   (log is an older name for it)
 // A path (or no argument: the current folder) is resolved to the project that contains it.
+//   oberth --version
 // Claude sessions get the same as tools from the MCP server, scripts/mcp.ts.
 import { readFileSync } from 'node:fs';
 import * as ops from './client.ts';
@@ -104,6 +106,8 @@ async function run(cmd: string | undefined, rest: string[]): Promise<string | un
       const { pos, opts } = flags(rest, ['lines', 'previous']);
       return ops.output(ctx, pos[0], opts.lines ? Number(opts.lines) : undefined, opts.previous === true);
     }
+    case '--version': case 'version':
+      return `oberth ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}`;
     default: {
       const lines = readFileSync(new URL(import.meta.url), 'utf8').split('\n');
       const usage = lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.slice(3)).join('\n');

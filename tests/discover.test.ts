@@ -165,6 +165,13 @@ test('resolveNodeBin falls back to newest installed', () => {
   assert.equal(resolveNodeBin(home2), join(home2, '.nvm/versions/node/v18.0.0/bin'));
 });
 
+test('resolveNodeBin without nvm: the first plain folder that has node', () => {
+  const home = makeTree({ 'x': '' });
+  const brew = makeTree({ 'other': '' }), local = makeTree({ 'node': '' });
+  assert.equal(resolveNodeBin(home, [brew, local]), local);
+  assert.equal(resolveNodeBin(home, [brew]), brew); // none has it: the first, so the error names a real place
+});
+
 test('override url and liveUrl are read; only local http urls and http(s) live urls are accepted', () => {
   const root = makeTree({
     'a/.oberth.json': JSON.stringify({ url: 'http://localhost:4000/app/', liveUrl: 'https://a.example/' }), 'a/index.html': '',

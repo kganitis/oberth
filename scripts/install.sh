@@ -1,6 +1,7 @@
 #!/bin/bash
 # Installs Oberth on this Mac: a launchd agent that runs the service at login, the menu bar app in ~/Applications
-# as a login item, and (when Claude Code is installed) the MCP server for every Claude Code session.
+# as a login item, the oberth command in ~/.local/bin, and (when Claude Code is installed) the MCP server for every
+# Claude Code session.
 # Safe to run again after changes. Undo with scripts/uninstall.sh. Settings live in config.json in the state folder.
 #   OBERTH_LABEL   the launchd label (default local.oberth), if you'd rather use your own reverse-DNS name
 set -euo pipefail
@@ -57,4 +58,15 @@ if [ -x "$CLAUDE_BIN" ]; then
 else
   MCP_NOTE=" (Claude Code not found, so the MCP server isn't registered: see CUSTOMIZE.md for other clients)"
 fi
-echo "installed: Oberth on http://127.0.0.1:$PORT/ (launchd agent $LABEL), menu bar app ~/Applications/Oberth.app (login item)$MCP_NOTE"
+# the oberth command, in ~/.local/bin; one that isn't Oberth's is left alone
+BIN="$HOME/.local/bin/oberth"
+CLI_NOTE=", command oberth"
+mkdir -p "$HOME/.local/bin"
+if [ ! -e "$BIN" ] || grep -q "installed by Oberth" "$BIN" 2>/dev/null; then
+  printf '#!/bin/sh\n# oberth: installed by Oberth (scripts/install.sh); removed by scripts/uninstall.sh\nexec "%s" "%s" "$@"\n' "$NODE_BIN/node" "$REPO/scripts/oberth.ts" > "$BIN"
+  chmod 755 "$BIN"
+  case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) CLI_NOTE=", command ~/.local/bin/oberth (add ~/.local/bin to your PATH to type just oberth)";; esac
+else
+  CLI_NOTE=" (~/.local/bin/oberth is something else, so it was left alone)"
+fi
+echo "installed: Oberth $(cd "$REPO" && "$NODE_BIN/node" -p 'require("./package.json").version') on http://127.0.0.1:$PORT/ (launchd agent $LABEL), menu bar app ~/Applications/Oberth.app (login item)$CLI_NOTE$MCP_NOTE"
