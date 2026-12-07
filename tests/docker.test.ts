@@ -2,7 +2,7 @@
 // with docker and open faked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dockerRunning, ensureDocker, scriptRunsDocker, shellCommands, usesDocker, type DockerState, type DockerTools } from '../service/docker.ts';
+import { dockerProbe, ensureDocker, scriptRunsDocker, shellCommands, usesDocker, type DockerState, type DockerTools } from '../service/docker.ts';
 
 test('usesDocker: docker or docker-compose as the program, through env, or in a shell -c script', () => {
   assert.equal(usesDocker(['docker', 'compose', 'up', '--build']), true);
@@ -118,13 +118,25 @@ test('ensureDocker: a launch stopped while waiting ends the wait quietly', async
   assert.deepEqual(calls, ['info', 'open']);
 });
 
-test('dockerRunning: asks docker when it has no answer or only one over a minute old', () => {
+test('dockerProbe: never waits; asks in the background when over 30 s old, forgets after 2 minutes', async () => {
+  let t = 0;
   let asked = 0;
-  const ask = (up: boolean) => () => { asked++; return up; };
-  const t0 = 1e12;
-  assert.equal(dockerRunning('/x', ask(false), t0), false);
-  assert.equal(dockerRunning('/x', ask(true), t0 + 5000), false, 'a fresh answer is used as it is');
+  let state: DockerState = 'down';
+  const probe = dockerProbe(async () => { asked++; return state; }, () => t);
+  const settle = () => new Promise((r) => setImmediate(r));
+  assert.equal(probe(), undefined, 'not known yet: no note');
   assert.equal(asked, 1);
-  assert.equal(dockerRunning('/x', ask(true), t0 + 61_000), true, 'a cold answer is asked again');
-  assert.equal(asked, 2);
+  assert.equal(probe(), undefined, 'one question at a time');
+  assert.equal(asked, 1);
+  await settle();
+  assert.equal(probe(), false);
+  t = 20_000; assert.equal(probe(), false); assert.equal(asked, 1, 'a fresh answer is used as it is');
+  state = 'up';
+  t = 31_000; assert.equal(probe(), false, 'the old answer while the new one comes'); assert.equal(asked, 2);
+  await settle();
+  assert.equal(probe(), true);
+  const quiet = dockerProbe(async () => 'up', () => t);
+  quiet(); await settle();
+  t += 121_000;
+  assert.equal(quiet(), undefined, 'an answer over 2 minutes old is not shown');
 });

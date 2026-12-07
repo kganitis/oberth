@@ -19,7 +19,7 @@ import { branchCommits, gitFacts, reflogStamp } from './gitinfo.ts';
 import { LiveChecker } from './livecheck.ts';
 import { Logbook } from './logbook.ts';
 import { nodeVersionOf } from './preflight.ts';
-import { dockerRunning } from './docker.ts';
+import { dockerProbe, systemDocker } from './docker.ts';
 import { loadIdeas } from './ideas.ts';
 import { openable, Outside, type OutsideProject } from './outside.ts';
 import { reviewItem, reviewSeen } from './review.ts';
@@ -136,7 +136,7 @@ app = createApp({
   saveProjectConfig: (id, patch) => { writeProjectSettings(config.file, id, patch); reload(); },
   listeners: listListeners,
   pathEnv,
-  dockerRunning: () => dockerRunning(pathEnv),
+  dockerRunning: dockerProbe(() => systemDocker.info(baseEnv(pathEnv))),
   node: nodeVersionOf(pathEnv),
   roots: config.roots, exclude: config.exclude, ...(config.self ? { self } : {}),
   port: config.port,

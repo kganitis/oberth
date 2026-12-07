@@ -261,3 +261,10 @@ test('stopping while Docker starts ends the launch; nothing is spawned afterward
   assert.equal(r.state('a').status, 'stopped');
   assert.equal(r.state('a').pid, undefined);
 });
+
+test('a spawn that throws after the Docker wait fails the launch instead of leaving it starting', async () => {
+  const { r } = mk({ ensureDocker: async () => undefined });
+  r.start('a', plan({}, { steps: [{ argv: ['docker', 'compose', 'up\u0000'] }] }), 'local');
+  await until(() => r.state('a').status === 'failed');
+  assert.match(r.state('a').error ?? '', /could not start docker: .*null bytes/);
+});

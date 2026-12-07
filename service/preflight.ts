@@ -327,8 +327,8 @@ export interface FactsEnv {
   projects: Project[];
   /** pgid → id of the projects Oberth launched */
   managed: Map<number, string>;
-  /** whether the Docker daemon answers (docker.ts dockerRunning); absent, Docker isn't checked */
-  docker?: () => boolean;
+  /** whether the Docker daemon answers (docker.ts dockerProbe; undefined: not known yet); absent, Docker isn't checked */
+  docker?: () => boolean | undefined;
 }
 
 const depsCache = new Map<string, { key: string; drift: string[]; undeclared: string[] }>();
@@ -396,7 +396,7 @@ export function readFacts(p: Project, env: FactsEnv): Facts {
   if (last && usesDocker(last)) {
     // a shell script that runs docker: docker itself must be there too
     if (!f.missing && !onPath('docker', env.pathEnv)) f.missing = { program: 'docker', relative: false };
-    else if (!f.missing && env.docker && !env.docker()) f.dockerDown = true;
+    else if (!f.missing && env.docker?.() === false) f.dockerDown = true;
   }
   const venv = venvOf(p, prog);
   if (venv && !f.missing) f.py = pyFacts(p.dir, venv);

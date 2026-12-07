@@ -53,8 +53,8 @@ export interface AppDeps {
   saveProjectConfig?: (id: string, patch: SettingsPatch) => void;
   listeners: () => Promise<Listener[]>;
   pathEnv: string;
-  /** whether the Docker daemon answers, for the pre-flight check of launches that run docker; absent, it isn't checked */
-  dockerRunning?: () => boolean;
+  /** whether the Docker daemon answers (undefined: not known yet), for the pre-flight check of launches that run docker; absent, it isn't checked */
+  dockerRunning?: () => boolean | undefined;
   freePort: () => Promise<number>;
   /** filters leftover listeners down to ones serving pages; tests pass identity */
   keepWeb?: (m: Map<string, Listener[]>) => Promise<Map<string, Listener[]>>;

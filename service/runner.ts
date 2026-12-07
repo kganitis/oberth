@@ -112,11 +112,12 @@ export class Runner {
     // a docker step waits for Docker Desktop first; stopping meanwhile ends the wait
     const write = (text: string) => { if (!run.stopping) log.write(text); };
     this.opts.ensureDocker(plan.env, write, () => run.stopping)
-      .catch((e: Error) => `could not check Docker: ${e.message}`)
+      .catch((e: Error) => { const m = `could not check Docker: ${e.message}`; write(`${m}\n`); return m; })
       .then((error) => {
         if (run.stopping) return;
         if (error) { log.end(); this.fail(run, error); return; }
-        this.spawnStep(run, plan, i, log);
+        // inside a promise, a throw from spawn (an argument with a NUL byte) would leave the run starting forever
+        try { this.spawnStep(run, plan, i, log); } catch (e) { log.end(); this.fail(run, `could not start ${step.argv[0]}: ${(e as Error).message}`); }
       });
   }
 
