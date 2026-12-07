@@ -40,6 +40,8 @@ import { cleanSettingsPatch, excluded, projectId, rootLabel, type Root, type Set
 
 export interface AppDeps {
   projects: () => Project[];
+  /** the runnable git worktrees of these projects (worktrees.ts); none when left out */
+  worktrees?: (projects: Project[]) => Project[];
   runner: Runner;
   scripts: ScriptRunner;
   effects: Effects;
@@ -121,6 +123,8 @@ const portOf = (url?: string): number | undefined => (url ? Number(new URL(url).
 
 /** Log bytes sent when the dashboard opens a log without an offset. */
 const LOG_TAIL = 200_000;
+/** What can be done with a worktree: run it and look at its run, and open its folder. Its About, asks and settings are its project's. */
+const WORKTREE_ROUTES = new Set(['launch', 'stop', 'free-port', 'log', 'errors', 'failure-brief', 'ask-failure', 'open-ref', 'info', 'qr', 'git', 'editor', 'vscode', 'finder', 'assistant', 'claude']);
 
 const starterText = (p: Project): string => (p.starter.type === 'none' ? 'none (no dev server)' : launcherOf(p)?.describe(p) ?? p.starter.type);
 const realDir = (dir: string): string => { try { return realpathSync(dir); } catch { return dir; } };
@@ -164,6 +168,17 @@ export function createApp(deps: AppDeps) {
     if (!p) throw new HttpError(404, 'unknown project');
     return p;
   };
+  /** The projects and their worktrees: everything that can run. A worktree is never a row of its own. */
+  const runnable = (): Project[] => { const ps = deps.projects(); return [...ps, ...(deps.worktrees?.(ps) ?? [])]; };
+  /** A project or a worktree; a worktree only for the routes about running it (WORKTREE_ROUTES). */
+  const findRun = (id: string, action: string): Project => {
+    const p = runnable().find((p) => p.id === id);
+    if (!p || (p.worktreeOf && !WORKTREE_ROUTES.has(action))) throw new HttpError(404, 'unknown project');
+    return p;
+  };
+  /** Activity of a worktree's runs goes to its project, saying which worktree. */
+  const activityOf = (p: Project | undefined, id: string, text: string) =>
+    p?.worktreeOf ? { id: p.worktreeOf, text: `${p.branch ?? p.id.slice(p.worktreeOf.length + 1)}: ${text}` } : { id, text };
   const keepWeb = deps.keepWeb ?? keepWebListeners;
   const foreignMap = async (projects: Project[], listeners?: Listener[]) => keepWeb(matchForeign(listeners ?? await deps.listeners(), projects, runner.managedPgids()));
 
@@ -186,7 +201,7 @@ export function createApp(deps: AppDeps) {
   // ---------- the sidebar's status: what the running servers use, the last backup, the version ----------
 
   async function status() {
-    const live = deps.projects().map((p) => runner.state(p.id)).filter((st) => st.status === 'running' && st.pid);
+    const live = runnable().map((p) => runner.state(p.id)).filter((st) => st.status === 'running' && st.pid);
     const memory = live.length ? await (deps.groupsRss ?? groupsRss)(live.map((st) => st.pid!)) : undefined;
     const b = deps.backupStatus?.() ?? null;
     return { serving: live.length, memory, backup: b ? { at: b.lastCleanAt ?? null, ok: b.exit === 0 && b.lastCleanAt !== undefined } : null, version: deps.version ?? null };
@@ -234,14 +249,14 @@ export function createApp(deps: AppDeps) {
   const proxyOn = () => deps.proxyUp?.() ?? false;
   /** Window apps and libraries serve no page, and a server that answers only its own Host (the demo Oberth) can't be proxied. */
   const hasAddress = (p: Project): boolean => p.kind !== 'window' && p.starter.type !== 'none' && !launcherOf(p)?.noAddress;
-  const proxyTable = () => hostTable(deps.projects().filter(hasAddress));
+  const proxyTable = () => hostTable(runnable().filter(hasAddress));
   /** A project's stable address, while the proxy is up. */
   const addressFor = (p: Project, table = proxyTable()): string | undefined =>
     proxyOn() && hasAddress(p) ? addressOf(table, p.id, deps.proxyPort ?? PROXY_PORT) : undefined;
   // leftover servers, from the last listing or looked up again when that is older than 5 s (lsof is slow)
   let foreignCache: { at: number; map: Promise<Map<string, Listener[]>> } | undefined;
   const foreignNow = () => {
-    if (!foreignCache || Date.now() - foreignCache.at > 5000) foreignCache = { at: Date.now(), map: foreignMap(deps.projects()) };
+    if (!foreignCache || Date.now() - foreignCache.at > 5000) foreignCache = { at: Date.now(), map: foreignMap(runnable()) };
     return foreignCache.map;
   };
   const targetAt = (url: string): Target => { const u = new URL(url); return { host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port) || 80 }; };
@@ -274,16 +289,29 @@ export function createApp(deps: AppDeps) {
     } catch { return []; } // a check must never break the listing
   }
 
-  async function views(withLive = false) {
+  /** A worktree as its project's drawer lists it: enough to launch, stop and open it. */
+  const worktreeView = (w: Project, foreign: Map<string, Listener[]>, table: Map<string, string>) => {
+    const st = runner.state(w.id);
+    return {
+      id: w.id, worktreeOf: w.worktreeOf, name: w.name, branch: w.branch, kind: w.kind, status: st.status, mode: st.mode, url: st.url, port: portOf(st.url), startedAt: st.startedAt, error: st.error,
+      ...(st.status === 'running' && st.notRespondingSince ? { notRespondingSince: st.notRespondingSince } : {}),
+      foreign: (foreign.get(w.id) ?? []).map((l) => ({ pid: l.pid, port: l.port })), needsInstall: w.needsInstall, address: addressFor(w, table),
+    };
+  };
+
+  /** worktrees: also every worktree as a whole entry of its own, marked worktreeOf (the CLI and MCP launch them by id). */
+  async function views(withLive = false, worktrees = false) {
     const projects = deps.projects();
+    const wts = deps.worktrees?.(projects) ?? [];
+    const all = [...projects, ...wts];
     const settings = loadSettings(deps.stateDir);
     const listeners = await deps.listeners();
-    const foreign = await foreignMap(projects, listeners);
+    const foreign = await foreignMap(all, listeners);
     foreignCache = { at: Date.now(), map: Promise.resolve(foreign) };
     const table = proxyTable();
     const sessions = (await deps.assistant?.states?.(projects.map((p) => p.dir)).catch(() => undefined)) ?? new Map<string, AssistantState>();
     const about = loadAbout(deps.stateDir);
-    const list = await Promise.all(projects.map(async (p) => {
+    const viewOf = async (p: Project) => {
       const st = runner.state(p.id);
       const fl = foreign.get(p.id) ?? [];
       const launched = settings.lastLaunched[p.id];
@@ -295,24 +323,27 @@ export function createApp(deps: AppDeps) {
         hidden: settings.hidden.includes(p.id), pinned: settings.pinned.includes(p.id), needsInstall: p.needsInstall, packageManager: pmOf(p),
         foreign: fl.map((l) => ({ pid: l.pid, port: l.port })), foreignUrl: fUrl,
         errors: runner.errors(p.id)?.count ?? 0, checks: scriptNames(p).pinned, assistant: sessions.get(p.dir), ...previousRun(p.id),
-        conflict: conflictFor(p, listeners, projects),
-        preflight: preflightFor(p, listeners, projects, fl),
+        conflict: conflictFor(p, listeners, all),
+        preflight: preflightFor(p, listeners, all, fl),
         address: addressFor(p, table), openPort: deps.defaults[p.id]?.openPort, lastUsedAt: used.get(p.id),
         about: about[p.id] ?? {}, stack: stackOf(p, depsOf(p.dir)),
         liveStatus: live && withLive ? (deps.live?.refresh(live), deps.live?.get(live)) : undefined,
         // last result per script, without output: enough for badges and the menu's notifications
         scripts: Object.fromEntries(Object.entries(scripts.resultsFor(p.id)).map(([n, r]) => [n, { status: r.status, startedAt: r.startedAt, endedAt: r.endedAt }])),
+        ...(p.worktreeOf ? { worktreeOf: p.worktreeOf, branch: p.branch } : { worktrees: wts.filter((w) => w.worktreeOf === p.id).map((w) => worktreeView(w, foreign, table)) }),
       };
-    }));
+    };
+    const list = await Promise.all(projects.map(viewOf));
     const running = (v: (typeof list)[number]) => (v.status === 'stopped' || v.status === 'failed' ? 0 : 1);
-    return list.sort((a, b) => running(b) - running(a) || b.recency - a.recency);
+    list.sort((a, b) => running(b) - running(a) || b.recency - a.recency);
+    return worktrees ? [...list, ...await Promise.all(wts.map(viewOf))] : list;
   }
 
   /** open: false launches without opening the browser (oberth check, from agent sessions in other projects). */
   async function launch(p: Project, mode: Mode, open = true) {
     if (runner.state(p.id).status === 'stopping') return runner.state(p.id); // ignore clicks while it shuts down
     used.set(p.id, Date.now());
-    const projects = deps.projects();
+    const projects = runnable();
     const listeners = await deps.listeners();
     const foreign = (await foreignMap(projects, listeners)).get(p.id) ?? [];
     if (foreign.length) {
@@ -335,18 +366,20 @@ export function createApp(deps: AppDeps) {
     const plan = buildPlan(stale ? { ...p, needsInstall: true } : p, mode, { port: await deps.freePort(), lanIp: lanIp ?? '127.0.0.1', pathEnv: deps.pathEnv, address: mode === 'local' ? addressFor(p) : undefined });
     if (!plan) throw new HttpError(400, p.starter.type === 'none' ? 'nothing to launch: this project has no dev server' : 'phone mode is not available for this project');
     if (active) await runner.stop(p.id);
-    const s = loadSettings(deps.stateDir);
-    s.lastLaunched[p.id] = Date.now();
-    saveSettings(deps.stateDir, s);
+    if (!p.worktreeOf) {
+      const s = loadSettings(deps.stateDir);
+      s.lastLaunched[p.id] = Date.now();
+      saveSettings(deps.stateDir, s);
+    }
     if (open && mode === 'local' && !plan.window) pendingOpen.add(p.id); else pendingOpen.delete(p.id);
-    deps.activity?.add({ id: p.id, kind: 'launch', text: mode === 'lan' ? 'launched for phone' : 'launched' });
+    deps.activity?.add({ ...activityOf(p, p.id, mode === 'lan' ? 'launched for phone' : 'launched'), kind: 'launch' });
     return runner.start(p.id, plan, mode);
   }
 
   /** Stops whatever holds the port a failed launch needed (only a launched project or a leftover inside a project), then launches again in the mode that failed. */
   async function freePortAndRetry(p: Project) {
     const mode = runner.state(p.id).mode;
-    const projects = deps.projects();
+    const projects = runnable();
     const c = conflictFor(p, await deps.listeners(), projects);
     if (!c) throw new HttpError(409, 'no port conflict found (it may have cleared: try Retry)');
     const h = c.holder;
@@ -593,7 +626,7 @@ export function createApp(deps: AppDeps) {
       // still no script and no token: only the sidebar is put in
       if (path === '/about') return send(res, 200, await withSidebar(readFileSync(join(deps.dashboardDir, 'about.html'), 'utf8'), 'about'), 'text/html; charset=utf-8');
       if (STATIC[path]) return send(res, 200, readFileSync(join(deps.dashboardDir, path.slice(1))), STATIC[path]);
-      if (path === '/api/projects') return json(res, await views(url.searchParams.get('live') === '1'));
+      if (path === '/api/projects') return json(res, await views(url.searchParams.get('live') === '1', url.searchParams.get('worktrees') === '1'));
       if (path === '/api/activity') {
         // this route needs no token, so session titles stay out of it
         // ?days=2 adds yesterday, for the page's "Since yesterday"
@@ -631,6 +664,11 @@ export function createApp(deps: AppDeps) {
         if (at === undefined) throw new HttpError(400, 'not a date');
         return json(res, await reviewFor(at));
       }
+      if (path === '/api/worktrees') {
+        if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden'); // folder paths
+        // for the CLI and MCP: a command run inside a worktree's folder means that worktree
+        return json(res, (deps.worktrees?.(deps.projects()) ?? []).map((w) => ({ id: w.id, projectId: w.worktreeOf, dir: realDir(w.dir) })));
+      }
       if (path === '/api/agenda') {
         if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden');
         return json(res, await agenda().view(agendaProjects()));
@@ -649,7 +687,7 @@ export function createApp(deps: AppDeps) {
         return send(res, 200, icon.body, icon.mime);
       }
       if (parts[0] === 'api' && parts[1] === 'projects' && parts.length === 4) {
-        const p = find(parts[2]);
+        const p = findRun(parts[2], parts[3]);
         if (parts[3] === 'qr') {
           const st = runner.state(p.id);
           const ip = effects.lanIp();
@@ -848,13 +886,13 @@ export function createApp(deps: AppDeps) {
     }
     if (parts[0] === 'api' && parts[1] === 'foreign' && parts[3] === 'stop' && parts.length === 4) {
       const pid = Number(parts[2]);
-      const all = [...(await foreignMap(deps.projects())).values()].flat();
+      const all = [...(await foreignMap(runnable())).values()].flat();
       if (!Number.isInteger(pid) || !all.some((l) => l.pid === pid)) throw new HttpError(404, 'not a leftover server');
       try { process.kill(pid, 'SIGTERM'); } catch { /* already gone */ }
       return json(res, { ok: true });
     }
     if (parts[0] === 'api' && parts[1] === 'projects' && parts.length === 4) {
-      const p = find(parts[2]);
+      const p = findRun(parts[2], parts[3]);
       switch (parts[3]) {
         case 'launch': {
           const mode: Mode = body.mode === 'lan' ? 'lan' : 'local';
@@ -933,7 +971,7 @@ export function createApp(deps: AppDeps) {
     server,
     onReady(id: string, url: string): void {
       if (!pendingOpen.delete(id)) return;
-      const p = deps.projects().find((x) => x.id === id);
+      const p = runnable().find((x) => x.id === id);
       effects.openUrl(p ? pageFor(p, url) : url);
     },
     /** for the proxy: names to projects, where each one answers now, and display names */
@@ -941,14 +979,16 @@ export function createApp(deps: AppDeps) {
     proxyTarget,
     /** for the Agenda's weekly pointer, from main.ts */
     reviewFor,
-    nameOf: (id: string) => deps.projects().find((p) => p.id === id)?.name,
+    nameOf: (id: string) => runnable().find((p) => p.id === id)?.name,
     /** Runner status changes become activity: ready, failed to start, crashed, stopped. */
     onStatus(id: string, st: { status: string; url?: string; error?: string }, from: string): void {
       const a = deps.activity;
       if (!a) return;
-      if (st.status === 'running') a.add({ id, kind: 'ready', text: st.url ? `ready on :${portOf(st.url)}` : 'window open', ok: true });
-      else if (st.status === 'failed') a.add({ id, kind: from === 'running' ? 'crashed' : 'failed', text: st.error ?? 'failed', ok: false });
-      else if (st.status === 'stopped') a.add({ id, kind: 'stopped', text: 'stopped' });
+      const w = id.includes('~') ? runnable().find((p) => p.id === id) : undefined;
+      const at = (text: string) => activityOf(w, id, text);
+      if (st.status === 'running') a.add({ ...at(st.url ? `ready on :${portOf(st.url)}` : 'window open'), kind: 'ready', ok: true });
+      else if (st.status === 'failed') a.add({ ...at(st.error ?? 'failed'), kind: from === 'running' ? 'crashed' : 'failed', ok: false });
+      else if (st.status === 'stopped') a.add({ ...at('stopped'), kind: 'stopped' });
     },
     onScript(id: string, name: string, r: { status: string; startedAt: number; endedAt?: number }): void {
       if (r.status === 'cancelled') return;

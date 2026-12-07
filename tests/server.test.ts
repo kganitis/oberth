@@ -37,7 +37,7 @@ const TOKEN = 'a'.repeat(64);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 5000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error('timeout'); await sleep(50); } };
 
-function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean>; saveProjectConfig?: (id: string, patch: SettingsPatch) => void; ui?: AppDeps['ui'] } = {}) {
+function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Project[]; worktrees?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean>; saveProjectConfig?: (id: string, patch: SettingsPatch) => void; ui?: AppDeps['ui'] } = {}) {
   const dir = makeTree({ 'a.txt': '' });
   const projects: Project[] = opts.projects ?? [
     { id: 'app', relPath: 'app', dir, name: 'App', kind: 'app', starter: { type: 'override', argv: [process.execPath, FAKE] }, scripts: { test: 'x', typecheck: 'x', slow: 'x', dev: 'x', predev: 'x' }, needsInstall: false },
@@ -54,7 +54,7 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
   const runner = new Runner({ logDir: mkdtempSync(join(tmpdir(), 'logs-')), onReady: (id, url) => app.onReady(id, url), onStatus: (id, st, from) => app.onStatus(id, st, from), windowGraceMs: 300 });
   const activity = new ActivityLog(stateDir);
   app = createApp({
-    projects: () => projects, runner, scripts, token: TOKEN, stateDir, defaults: opts.defaults ?? {}, saveProjectConfig: opts.saveProjectConfig,
+    projects: () => projects, worktrees: () => opts.worktrees ?? [], runner, scripts, token: TOKEN, stateDir, defaults: opts.defaults ?? {}, saveProjectConfig: opts.saveProjectConfig,
     iconsDir: makeTree({ 'app.svg': '<svg>app</svg>' }),
     dashboardDir: opts.dashboardDir ?? makeTree({ 'index.html': '<html><head><title>x</title></head><body></body></html>', 'app.js': '', 'logbook.html': '<html><head><title>l</title></head><body>logbook page</body></html>', 'logbook.js': '', 'style.css': '', 'logo.svg': '<svg/>', 'emblem.svg': '<svg/>', 'about.html': '<html>about page</html>' }),
     listeners: async () => opts.listeners?.(dir) ?? [],
@@ -559,6 +559,32 @@ test('about: a description longer than the limit, saved before it, can be sent b
   assert.equal((await s.post('/api/projects/app/about', { description: old, notes: 'Next.' })).status, 200);
   assert.equal(loadAbout(s.stateDir).app.notes, 'Next.');
   assert.equal((await s.post('/api/projects/app/about', { description: old + 'y' })).status, 400);
+});
+
+test('worktrees: listed in their project, launched on their own address, only the routes about running', async () => {
+  const wtDir = makeTree({ 'b.txt': '' });
+  const wt: Project = { id: 'app~feature-x', relPath: 'app~feature-x', dir: wtDir, name: 'App (feature-x)', kind: 'app', starter: { type: 'override', argv: [process.execPath, FAKE] }, scripts: {}, needsInstall: false, host: 'feature-x.app', worktreeOf: 'app', branch: 'feature-x' };
+  const s = setup({ worktrees: [wt], proxy: true });
+  const list = JSON.parse((await s.call('GET', '/api/projects')).body);
+  assert.ok(!list.some((p: any) => p.id === 'app~feature-x')); // never a row of its own
+  assert.deepEqual(list.find((p: any) => p.id === 'app').worktrees.map((w: any) => [w.id, w.branch, w.status, w.address]),
+    [['app~feature-x', 'feature-x', 'stopped', 'http://feature-x.app.localhost:7700/']]);
+  const all = JSON.parse((await s.call('GET', '/api/projects?worktrees=1')).body);
+  assert.equal(all.find((p: any) => p.id === 'app~feature-x')?.worktreeOf, 'app');
+  assert.equal((await s.post('/api/projects/app~feature-x/launch', { mode: 'local', open: false })).status, 200);
+  await until(() => s.runner.state('app~feature-x').status === 'running');
+  assert.equal(s.runner.state('app').status, 'stopped');
+  assert.equal((await s.call('GET', '/api/projects/app~feature-x/log', { 'X-Oberth-Token': TOKEN })).status, 200);
+  // its About, asks and settings are its project's
+  assert.equal((await s.post('/api/projects/app~feature-x/about', { description: 'x' })).status, 404);
+  assert.equal((await s.post('/api/projects/app~feature-x/hide')).status, 404);
+  // its folder, for the CLI's "run the worktree I'm in", needs the token
+  assert.equal((await s.call('GET', '/api/worktrees')).status, 403);
+  assert.deepEqual(JSON.parse((await s.call('GET', '/api/worktrees', { 'X-Oberth-Token': TOKEN })).body), [{ id: 'app~feature-x', projectId: 'app', dir: realpathSync(wtDir) }]);
+  // what it did is its project's activity, saying which worktree
+  assert.ok(s.activity.today().some((e) => e.id === 'app' && e.text === 'feature-x: launched'), JSON.stringify(s.activity.today()));
+  assert.equal((await s.post('/api/projects/app~feature-x/stop')).status, 200);
+  assert.equal(s.runner.state('app~feature-x').status, 'stopped');
 });
 
 test('a library has nothing to launch: 400, and no phone mode', async () => {

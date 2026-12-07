@@ -73,6 +73,10 @@ What can break behind a different address, and what to do:
 - **A server that rejects the `Host` header**: add the stable name to its allowed hosts (Vite allows `.localhost` names by default).
 - **Absolute links built from a fixed `localhost:<port>`** still work, they just leave the stable address.
 
+## Worktrees
+
+A git worktree of a listed project (as a Claude worktree session makes, in `.claude/worktrees/<name>` or anywhere else) runs on its own, beside the main checkout: Launch in the project's drawer, under Worktrees, starts it on its own port and address, `http://<folder>.<project's name>.localhost:7700/`. `launch`, `stop`, `output` and `check` run in a worktree's folder (or given its id, `<project>~<folder>`, which `oberth show` lists) act on the worktree, so an agent in a worktree session tests its own copy. Everything else (`about`, `ask`, `settings`) is the project's. A new worktree has no `node_modules` yet, so its first launch installs. A worktree beside the others in a root is still listed as a project of its own.
+
 ## When Oberth itself should change
 
 `.oberth.json` covers one project. If the new stack is likely to come back (a second Go server, a new site generator), the better fix is a launcher in Oberth (`service/launchers.ts`, with a test; `CUSTOMIZE.md` has the recipe). If your setup keeps Oberth's code to sessions in Oberth's own folder, propose such a session with a short brief (the stack, how it starts, what it prints when ready, which project needs it), and use `.oberth.json` in the meantime.

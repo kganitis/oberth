@@ -33,7 +33,7 @@ A project argument is an id from the projects tool or a folder path; left out, i
 
 - Before solving something that may have been solved in another project, try search.
 - Picking up a paused project: recap says where it was left.
-- To test against a running dev server, use launch (it waits until the page serves), output to read its log, and stop when done if you started it.
+- To test against a running dev server, use launch (it waits until the page serves), output to read its log, and stop when done if you started it. In a git worktree they run the worktree's own copy, on its own address, beside the main one.
 - A new project, or a change to how one runs (dev command, port, stack, deploy target): run check and fix what it reports.
 - Keep the About current when a project's purpose, status or state changes in a way the owner would want to see at a glance, with set_about, and mention it in your reply. Set released only when the owner says it is out. Its next says what the owner planned, what is waiting on them and why it is paused. Before you finish a piece of work, read it: if a step it names is now done, the next step changed, or something new waits on the owner, update it in the same turn. Don't add history; git and recap have that. Keep it quick to read: a one-line description, and a next of one to three short sentences, with no file names, hashes or reasoning.
 - A project's display name, its live URL, or opening it on its own port (a login redirect pinned to one port): set_settings, which keeps them in Oberth's config.json, as the dashboard's drawer does. Prefer it to editing config.json or writing a .oberth.json into the project.
@@ -43,6 +43,8 @@ A project argument is an id from the projects tool or a folder path; left out, i
 }
 
 const project = { type: 'string', description: 'Project id or folder path. Defaults to the project this session runs in.' };
+/** launch, stop, output and check also run a project's git worktree */
+const runProject = { type: 'string', description: "Project id or folder path. A git worktree of a project runs on its own: its id (<project>~<folder>, listed by project) or a folder inside it. Defaults to this session's folder, so a worktree session runs its worktree." };
 /** The tools that change something: launch and stop servers, write Abouts, settings, asks and ideas. Read-only leaves them out. */
 export const WRITE_TOOL_NAMES = ['launch', 'stop', 'check', 'set_about', 'set_settings', 'ask', 'close_ask', 'idea'];
 const READ = { readOnlyHint: true, openWorldHint: false };
@@ -67,7 +69,7 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'project', title: 'Show a project', annotations: READ,
-      description: "What Oberth knows about one project: folder, kind, the command that starts it, state and URL, live site, which of its name, live site and own-port setting are set in config.json (set_settings changes them), stack, deploy target, its About (description, status, released, next), how released work is doing outside (GitHub stars, forks and issues from others, PyPI downloads, whether the live site is up), open asks, and anything that would make a launch fail (out-of-date dependencies, Python packages missing from its venv, the wrong Node version, a missing tool, a taken port).",
+      description: "What Oberth knows about one project: folder, kind, the command that starts it, state and URL, live site, which of its name, live site and own-port setting are set in config.json (set_settings changes them), stack, deploy target, its About (description, status, released, next), how released work is doing outside (GitHub stars, forks and issues from others, PyPI downloads, whether the live site is up), open asks, its git worktrees (each launched by its own id), and anything that would make a launch fail (out-of-date dependencies, Python packages missing from its venv, the wrong Node version, a missing tool, a taken port).",
       inputSchema: { type: 'object', properties: { project } },
       run: (a) => ops.show(ctx, a.project),
     },
@@ -99,25 +101,25 @@ export function tools(ctx: ops.Ctx): Tool[] {
     {
       name: 'launch', title: 'Launch a dev server', annotations: { ...WRITE, idempotentHint: true },
       description: "Starts the project's dev server the way the owner's console does (dependencies installed first if missing or out of date, with npm, pnpm, yarn or bun as the project uses) and waits until it serves a page, up to 3 minutes. Returns its URL, or why it failed with the end of its log; anything Oberth sees beforehand that would make it fail (the wrong Node version, a missing tool, Python packages missing from its venv, a taken port) comes first. Doesn't open the browser unless open is true. Already running: returns its URL.",
-      inputSchema: { type: 'object', properties: { project, open: { type: 'boolean', description: "Open the page in the owner's browser too. Default false." } } },
+      inputSchema: { type: 'object', properties: { project: runProject, open: { type: 'boolean', description: "Open the page in the owner's browser too. Default false." } } },
       run: (a) => ops.launch(ctx, a.project, { open: a.open === true }),
     },
     {
       name: 'stop', title: 'Stop a dev server', annotations: { ...WRITE, idempotentHint: true },
       description: "Stops the project's dev server if Oberth started it. A server started outside Oberth is left alone.",
-      inputSchema: { type: 'object', properties: { project } },
+      inputSchema: { type: 'object', properties: { project: runProject } },
       run: (a) => ops.stop(ctx, a.project),
     },
     {
       name: 'output', title: 'Dev server output', annotations: READ,
       description: "The dev server's state, the error groups Oberth counted since launch, and the last lines of its output (colour codes removed). The output starts over on each launch; the run before it is kept, and previous: true reads that one instead (to see why it crashed before you relaunched).",
-      inputSchema: { type: 'object', properties: { project, lines: { type: 'integer', minimum: 1, maximum: 400, description: 'How many lines from the end. Default 60.' }, previous: { type: 'boolean', description: 'The run before this launch instead of this one.' } } },
+      inputSchema: { type: 'object', properties: { project: runProject, lines: { type: 'integer', minimum: 1, maximum: 400, description: 'How many lines from the end. Default 60.' }, previous: { type: 'boolean', description: 'The run before this launch instead of this one.' } } },
       run: (a) => ops.output(ctx, a.project, a.lines, a.previous === true),
     },
     {
       name: 'check', title: 'Check the integration', annotations: WRITE,
       description: "Checks that Oberth runs the project correctly: launches it without opening the browser, waits for a page (up to 3 minutes), checks the page answers, stops it again, and reports missing About fields. Run it on a new project or after changing how one runs.",
-      inputSchema: { type: 'object', properties: { project } },
+      inputSchema: { type: 'object', properties: { project: runProject } },
       async run(a, say) {
         const lines: string[] = [];
         const r = await ops.check(ctx, a.project, (l) => { lines.push(l); say(l); });

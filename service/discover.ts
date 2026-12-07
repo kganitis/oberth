@@ -21,8 +21,8 @@ type Classified = { kind: Kind; starter: Starter; name?: string; url?: string; l
 const LOCAL_PAGE = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/;
 const okUrl = (v: unknown, re: RegExp): string | undefined => (typeof v === 'string' && re.test(v) ? v : undefined);
 
-function classify(dir: string, pkg: any): Classified {
-  const override = readJson(join(dir, '.oberth.json'));
+function classify(dir: string, pkg: any, overrideDir = dir): Classified {
+  const override = readJson(join(dir, '.oberth.json')) ?? (overrideDir !== dir ? readJson(join(overrideDir, '.oberth.json')) : null);
   if (override?.ignore) return { ignore: true };
   const base = classifyByFiles(dir, pkg);
   const urls = { url: okUrl(override?.url, LOCAL_PAGE), liveUrl: okUrl(override?.liveUrl, /^https?:\/\/[^\s"'<>]+$/), host: okUrl(override?.host, HOST_NAME) };
@@ -54,6 +54,23 @@ export function packageManagerOf(dir: string, pkg: any): PackageManager {
   if (existsSync(join(dir, 'yarn.lock'))) return 'yarn';
   if (existsSync(join(dir, 'bun.lockb')) || existsSync(join(dir, 'bun.lock'))) return 'bun';
   return 'npm';
+}
+
+/**
+ * What a folder of a listed project's worktree runs like, found as discovery finds a project's: its own files, and its
+ * own .oberth.json or else the main checkout's (one kept out of git isn't in a new worktree). Undefined when it
+ * serves nothing Oberth knows how to start.
+ */
+export function describeWorktree(dir: string, mainDir: string): Pick<Project, 'kind' | 'starter' | 'scripts' | 'needsInstall' | 'packageManager' | 'url'> | undefined {
+  const pkg = readJson(join(dir, 'package.json'));
+  const c = classify(dir, pkg, mainDir);
+  if (!c || 'ignore' in c) return undefined;
+  return {
+    kind: c.kind, starter: c.starter, scripts: pkg?.scripts ?? {},
+    needsInstall: pkg !== null && !isDir(join(dir, 'node_modules')) && !existsSync(join(dir, '.pnp.cjs')),
+    ...(pkg !== null && packageManagerOf(dir, pkg) !== 'npm' ? { packageManager: packageManagerOf(dir, pkg) } : {}),
+    ...(c.url ? { url: c.url } : {}),
+  };
 }
 
 /**

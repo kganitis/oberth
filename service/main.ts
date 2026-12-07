@@ -13,6 +13,7 @@ import { readBackupStatus } from './backupstatus.ts';
 import { baseEnv } from './commands.ts';
 import { applyConfig, basePath, config, loadConfig, REPO_DIR, resolveNodeBin, watchConfig, writeProjectSettings } from './config.ts';
 import { discoverProjects } from './discover.ts';
+import { Worktrees } from './worktrees.ts';
 import { EDITORS, editorOf } from './editors.ts';
 import { makeEffects } from './effects.ts';
 import { branchCommits, gitFacts, reflogStamp } from './gitinfo.ts';
@@ -137,8 +138,11 @@ const sources: AgendaSources = {
 };
 const runner = new Runner({ logDir: config.logDir, onReady: (id, url) => app.onReady(id, url), onStatus: (id, st, from) => app.onStatus(id, st, from) });
 let proxyUp = false;
+// the git worktrees of listed projects, looked up in the background (worktrees.ts)
+const worktrees = new Worktrees({ pathEnv });
 app = createApp({
   projects,
+  worktrees: (ps) => worktrees.of(ps),
   runner,
   scripts,
   effects: makeEffects(fx),

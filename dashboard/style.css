@@ -339,6 +339,10 @@ button.launch:hover { background: var(--u-bg); }
 .about-head .btn { margin-left: auto; }
 /* the Running, Launching and Failed boxes at the top of Overview */
 .runbox, .workbox, .failbox { margin: 16px 20px 0; border-radius: var(--r); padding: 12px 14px; }
+.wts .wt { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--line); }
+.wts .wt:first-of-type { border-top: 0; }
+.wts .br { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wts .why.bad { color: var(--red-text); font-size: 12.5px; }
 .runbox { border: 1px solid var(--green-line); background: color-mix(in srgb, var(--green-bg) 55%, var(--card)); }
 .runbox h4, .workbox h4, .failbox h4 { margin: 0 0 8px; font: 600 13.5px var(--head); }
 .runbox h4 { color: var(--green-text); }

@@ -66,7 +66,9 @@ export function matchForeign(listeners: Listener[], projects: Project[], managed
   const m = new Map<string, Listener[]>();
   for (const l of listeners) {
     if (managed.has(l.pgid) || !l.cwd || l.pid === selfPid) continue;
-    const p = projects.find((p) => l.cwd === p.dir || l.cwd.startsWith(p.dir + sep));
+    // the deepest folder wins: a worktree inside its project's folder (.claude/worktrees/x) is the worktree's
+    let p: Project | undefined;
+    for (const q of projects) if ((l.cwd === q.dir || l.cwd.startsWith(q.dir + sep)) && (!p || q.dir.length > p.dir.length)) p = q;
     if (p) m.set(p.id, [...(m.get(p.id) ?? []), l]);
   }
   return m;

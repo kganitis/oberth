@@ -116,6 +116,10 @@ const auth = { 'X-Oberth-Token': TOKEN };
 const enc = encodeURIComponent;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const statusOf = (p) => optimistic.get(p.id) ?? p.status;
+/** A project's git worktree, listed in its drawer and run on its own, with that project. */
+const worktreeOf = (id) => { for (const p of projects) { const w = p.worktrees?.find((x) => x.id === id); if (w) return { w, p }; } return undefined; };
+/** What runs under an id: a project, or a worktree of one. */
+const runById = (id) => projects.find((x) => x.id === id) ?? worktreeOf(id)?.w;
 
 async function post(path, body = {}, id) {
   if (id) rowError.delete(id);
@@ -314,7 +318,7 @@ function iconButtons(p) {
   ].join('')}</div>`;
 }
 
-const iconSrc = (p) => `/api/icon/${enc(p.id)}?v=${Date.now() >> 14}`;
+const iconSrc = (p) => `/api/icon/${enc(p.worktreeOf ?? p.id)}?v=${Date.now() >> 14}`;
 
 /** A launch that failed on a taken port: who holds it, and a fix when Oberth may stop the holder. */
 function conflictBox(p) {
@@ -574,7 +578,8 @@ function nowRunning(p) {
 let nowHtml = '';
 function renderNow() {
   const later = agenda.later ?? [];
-  const live = projects.filter((p) => !p.hidden && (ACTIVE.includes(statusOf(p)) || statusOf(p) === 'failed')).sort(busyFirst);
+  const shown = projects.filter((p) => !p.hidden);
+  const live = [...shown, ...shown.flatMap((p) => p.worktrees ?? [])].filter((p) => ACTIVE.includes(statusOf(p)) || statusOf(p) === 'failed').sort(busyFirst);
   const serving = live.filter((p) => statusOf(p) === 'running').length;
   let h = '';
   const hh = agenda.health;
@@ -648,6 +653,7 @@ async function refresh() {
 // ---------- drawer ----------
 
 function select(id, wantTab) {
+  id = (id && worktreeOf(id)?.p.id) || id; // a worktree opens its project
   if (id !== selected) { resetLog(); filter = 'all'; openLogs.clear(); aboutEditing = false; aboutHtml = ''; infoEditing = false; }
   selected = id;
   if (wantTab) tab = wantTab;
@@ -713,8 +719,19 @@ function renderDrawer() {
   nScripts.textContent = runs.some((r) => r.status === 'running') ? '…' : failed ? '✗' : '';
   nScripts.classList.toggle('run', nScripts.textContent === '…');
   if (tab === 'output') drawOutHead(p);
-  const box = runBox(p);
+  const box = runBox(p) + worktreesBox(p);
   if ($('#d-run').dataset.html !== box) { $('#d-run').innerHTML = box; $('#d-run').dataset.html = box; paintTails(); }
+}
+
+/** The project's git worktrees, each launched on its own with its own address (the Overview, under the run box). */
+function worktreesBox(p) {
+  if (!p.worktrees?.length) return '';
+  const row = (w) => {
+    const st = statusOf(w);
+    const note = st === 'failed' ? `<span class="why bad" title="${esc(w.error ?? '')}">Failed</span>` : st === 'running' && w.notRespondingSince ? '<span class="why bad">Not responding</span>' : '';
+    return `<div class="wt" data-id="${esc(w.id)}"><span class="br" title="${esc(w.name)}">${esc(w.branch ?? w.id.slice(p.id.length + 1))}</span>${note}${ctl(w, true)}</div>`;
+  };
+  return `<div class="sec wts"><h4>Worktrees<span class="aside">each on its own address</span></h4>${p.worktrees.map(row).join('')}</div>`;
 }
 
 /** The top of Overview: Running with its address, Launching with its steps, or what went wrong. */
@@ -1261,7 +1278,7 @@ document.addEventListener('click', async (e) => {
 
 /** One action on one project, from a button or the palette. anchor: where the phone QR popover appears. */
 function doAct(id, act, anchor) {
-  const p = projects.find((x) => x.id === id);
+  const p = runById(id);
   if (!p) return;
   const base = `/api/projects/${enc(id)}`;
   // show the new state at once; the request's answer (and the next poll) replace it
@@ -1443,7 +1460,7 @@ function launchToast(p) {
 }
 function updateLaunchToast() {
   if (!launchWatch || !$('#toast')) return;
-  const p = projects.find((x) => x.id === launchWatch);
+  const p = runById(launchWatch);
   if (!p) return;
   const st = statusOf(p);
   if (st === 'running') {
