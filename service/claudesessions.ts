@@ -33,7 +33,11 @@ export interface ClaudeSession {
 export interface SessionScan { sessions: ClaudeSession[]; files: number; parsed: number; summaries: number }
 
 /** What Oberth shows for a project: its newest session, and whether Claude is mid-turn in it. */
-export interface ClaudeState { sessionId: string; title: string; at: number; working: boolean; others: number }
+export interface ClaudeState {
+  sessionId: string; title: string; at: number; working: boolean; others: number;
+  /** stopped on the person: a permission prompt or a question, as Claude Code itself says */
+  waiting?: boolean;
+}
 
 /** The folder under TRANSCRIPTS_DIR that holds the transcripts of sessions run in cwd. */
 export const transcriptFolder = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, '-');
@@ -237,7 +241,11 @@ export async function liveSessionIds(): Promise<Set<string>> {
  */
 const AGENT_STATUSES = ['busy', 'idle', 'waiting', 'blocked', 'done', 'stopped', 'failed', 'shell'] as const;
 export type AgentStatusValue = (typeof AGENT_STATUSES)[number];
-export interface AgentStatus { status?: AgentStatusValue; kind?: string; pid?: number; cwd?: string; name?: string }
+export interface AgentStatus {
+  status?: AgentStatusValue; kind?: string; pid?: number; cwd?: string; name?: string;
+  /** the short id `claude attach` takes, for a background session */
+  id?: string;
+}
 /** Claude Code's sessions by their CLI session id (ClaudeSession.cliSessionId, the transcript's file name). */
 export type AgentActivity = Map<string, AgentStatus>;
 
@@ -260,9 +268,29 @@ export function parseAgentList(json: string): AgentActivity | undefined {
     out.set(id, {
       ...(status ? { status } : {}), ...(str(r.kind) ? { kind: str(r.kind) } : {}), ...(Number.isInteger(r.pid) ? { pid: r.pid as number } : {}),
       ...(str(r.cwd) ? { cwd: str(r.cwd) } : {}), ...(str(r.name) ? { name: str(r.name) } : {}),
+      ...(SHORT_ID.test(str(r.id) ?? '') ? { id: str(r.id) } : {}),
     });
   }
   return out;
+}
+
+const SHORT_ID = /^[0-9a-f]{6,36}$/;
+
+/** When a session's transcript last changed: for a background session, about when it stopped to wait. */
+export function transcriptMtime(cwd: string, sessionId: string, root = TRANSCRIPTS_DIR): number | undefined {
+  if (!/^[0-9a-f-]{8,64}$/.test(sessionId)) return undefined;
+  try { return statSync(join(root, transcriptFolder(cwd), `${sessionId}.jsonl`)).mtimeMs; } catch { return undefined; }
+}
+
+export const JOBS_DIR = join(homedir(), '.claude/jobs');
+/**
+ * When a background session last moved: its transcript, or else the file Claude Code keeps its state in
+ * (`~/.claude/jobs/<id>/state.json`), only its time, never its contents. A session's transcript can be gone.
+ */
+export function backgroundLastActive(cwd: string, sessionId: string, id: string | undefined, root = TRANSCRIPTS_DIR, jobs = JOBS_DIR): number | undefined {
+  const t = transcriptMtime(cwd, sessionId, root);
+  if (t !== undefined || !id || !SHORT_ID.test(id)) return t;
+  try { return statSync(join(jobs, id, 'state.json')).mtimeMs; } catch { return undefined; }
 }
 
 /**
@@ -302,8 +330,21 @@ export function agentActivityReader(o: { cli: () => string | undefined; read?: (
 }
 
 let cliPath: string | null | undefined;
-/** The machine's own reader: the command is looked up once. */
-export const agentActivity = agentActivityReader({ cli: () => (cliPath === undefined ? (cliPath = findClaudeCli() ?? null) : cliPath) ?? undefined });
+/** The `claude` command, looked up once. */
+export const claudeCli = (): string | undefined => (cliPath === undefined ? (cliPath = findClaudeCli() ?? null) : cliPath) ?? undefined;
+/** The machine's own reader. */
+export const agentActivity = agentActivityReader({ cli: claudeCli });
+
+/** Shell words for a `.command` file: single-quoted, so nothing in them is read by the shell. */
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+/**
+ * The script that reopens a background session in Terminal: `claude attach <id>` in its folder. The id and folder
+ * come from `claude agents --json`, never from a request; an id that isn't hex gives none.
+ */
+export function attachScript(cli: string, id: string, cwd: string): string | undefined {
+  if (!SHORT_ID.test(id) || !cwd.startsWith('/')) return undefined;
+  return `#!/bin/zsh\ncd ${shq(cwd)} && exec ${shq(cli)} attach ${shq(id)}\n`;
+}
 
 /** Claude Code's status for each desktop-app session it lists, keyed by the app's session id. */
 export function statusBySession(sessions: ClaudeSession[], activity: AgentActivity | null | undefined): Map<string, AgentStatus> {
@@ -332,7 +373,7 @@ export function claudeStates(projectDirs: string[], sessions: ClaudeSession[], l
     const s = mine[0];
     const listed = s.cliSessionId ? activity?.get(s.cliSessionId) : undefined;
     const working = listed?.status ? listed.status === 'busy' || listed.status === 'shell' : live.has(s.id) && s.latestUserFrameAt > s.lastTurnEdgeAt;
-    out.set(dir, { sessionId: s.id, title: s.title, at: s.lastActivityAt, working, others: mine.length - 1 });
+    out.set(dir, { sessionId: s.id, title: s.title, at: s.lastActivityAt, working, others: mine.length - 1, ...(listed?.status === 'waiting' ? { waiting: true } : {}) });
   }
   return out;
 }

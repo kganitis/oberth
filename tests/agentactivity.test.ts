@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, realpathSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  agentActivityReader, claudeStates, findClaudeCli, parseAgentList, statusBySession, type AgentActivity, type ClaudeSession,
+  agentActivityReader, attachScript, backgroundLastActive, claudeStates, findClaudeCli, parseAgentList, statusBySession, transcriptFolder, transcriptMtime, type AgentActivity, type ClaudeSession,
 } from '../service/claudesessions.ts';
 import { makeTree } from './fixtures/tree.ts';
 
@@ -24,7 +25,9 @@ test('parseAgentList reads interactive and background sessions by their session 
   assert.equal(a.get('66108f23-75f7-4290-8fef-9ce1c467899f')!.status, 'busy');
   assert.equal(a.get('19da7112-fae7-460a-abac-9dfae46a1ace')!.status, 'idle');
   const bg = a.get('a3aca2cc-5686-4fbd-ba69-3487f65473c4')!;
-  assert.deepEqual([bg.status, bg.kind, bg.pid], ['blocked', 'background', undefined]);
+  assert.deepEqual([bg.status, bg.kind, bg.pid, bg.id, bg.name], ['blocked', 'background', undefined, 'a3aca2cc', 'UI review']);
+  // an id that isn't the short hex one is left out, so nothing else can reach `claude attach`
+  assert.equal(parseAgentList(JSON.stringify([{ id: 'x; rm -rf ~', sessionId: 's1', kind: 'background', state: 'blocked' }]))!.get('s1')!.id, undefined);
   assert.equal(parseAgentList('[]')!.size, 0);
 });
 
@@ -93,4 +96,37 @@ test('claude state: a listed session is working only while busy, whatever the tu
   assert.equal(claudeStates([dir], [midTurn], new Set(['local_1']), new Map([['c1', {}]])).get(dir)!.working, true);
   assert.equal(claudeStates([dir], [midTurn], new Set(['local_1']), null).get(dir)!.working, true);
   assert.equal(claudeStates([dir], [midTurn], new Set(), new Map()).get(dir)!.working, false);
+});
+
+test('attachScript reopens a background session in its folder, quoting everything, and refuses an id that is not hex', () => {
+  assert.equal(attachScript('/Users/me/.local/bin/claude', 'a3aca2cc', "/dev/it's mine"), "#!/bin/zsh\ncd '/dev/it'\\''s mine' && exec '/Users/me/.local/bin/claude' attach 'a3aca2cc'\n");
+  assert.equal(attachScript('/c', 'a3aca2cc; ls', '/dev/x'), undefined);
+  assert.equal(attachScript('/c', 'a3aca2cc', 'relative/dir'), undefined);
+});
+
+test('transcriptMtime finds when a session\'s transcript last changed, and nothing for an odd id', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tr-'));
+  const id = 'a3aca2cc-5686-4fbd-ba69-3487f65473c4';
+  mkdirSync(join(root, transcriptFolder('/dev/arcade')), { recursive: true });
+  writeFileSync(join(root, transcriptFolder('/dev/arcade'), `${id}.jsonl`), '{}\n');
+  assert.ok(transcriptMtime('/dev/arcade', id, root)! > 0);
+  assert.equal(transcriptMtime('/dev/other', id, root), undefined);
+  assert.equal(transcriptMtime('/dev/arcade', '../../etc/passwd', root), undefined);
+  // a background session whose transcript is gone: the time of its job's state file, never its contents
+  const jobs = mkdtempSync(join(tmpdir(), 'jobs-'));
+  mkdirSync(join(jobs, 'b4b4b4b4'));
+  writeFileSync(join(jobs, 'b4b4b4b4', 'state.json'), 'not even json');
+  assert.equal(backgroundLastActive('/dev/arcade', id, 'b4b4b4b4', root, jobs), transcriptMtime('/dev/arcade', id, root));
+  assert.ok(backgroundLastActive('/dev/gone', 'b4b4b4b4-0000', 'b4b4b4b4', root, jobs)! > 0);
+  assert.equal(backgroundLastActive('/dev/gone', 'b4b4b4b4-0000', '../x', root, jobs), undefined);
+});
+
+test('claude state says waiting when Claude Code says so, and only then', () => {
+  const dir = makeTree({ 'x.txt': '' });
+  const s = session({ id: 'local_1', folder: realpathSync(dir), cliSessionId: 'c1' });
+  const of = (status?: string) => claudeStates([dir], [s], new Set(['local_1']), new Map([['c1', status ? { status: status as 'busy' } : {}]])).get(dir)!;
+  assert.equal(of('waiting').waiting, true);
+  assert.equal(of('waiting').working, false);
+  assert.equal(of('busy').waiting, undefined);
+  assert.equal(of().waiting, undefined);
 });

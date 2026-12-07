@@ -29,7 +29,8 @@ import { liveUrl as liveUrlOf, repoUrl } from './live.ts';
 import { pypiVersion, pyprojectName, visibilityOf } from './facts.ts';
 import { listListeners } from './ports.ts';
 import { Recall } from './recall.ts';
-import { SearchIndex } from './searchindex.ts';
+import { backgroundLastActive } from './claudesessions.ts';
+import { SearchIndex, sqliteAvailable } from './searchindex.ts';
 import { Runner } from './runner.ts';
 import { ScriptRunner } from './scripts.ts';
 import { createApp } from './server.ts';
@@ -112,14 +113,6 @@ const outside = on.outside ? new Outside({
   },
 }) : undefined;
 const sessions = assistant.sessions;
-let reviewNow: AgendaItem | undefined;
-const sources: AgendaSources = {
-  git: gitFacts,
-  ...(sessions ? { sessions: () => sessions.scan(), liveSessions: sessions.live, pending: (s) => sessions.pending(s), ...(sessions.activity ? { activity: sessions.activity } : {}) } : {}),
-  ...(on.backup ? { backup: () => readBackupStatus(config.backup.log) } : {}),
-  ...(outside ? { outside: () => outside.items(), outsideError: () => outside.githubError() } : {}),
-  ...(on.logbook ? { review: () => (reviewNow && !reviewSeen(config.stateDir, reviewNow.fingerprint) ? reviewNow : undefined) } : {}),
-};
 // what was said in sessions and the projects' docs, indexed in the background for search; a cache, rebuilt if deleted
 const searchIndex = on.recall ? SearchIndex.open(join(config.stateDir, 'search.db'), {
   ...(sessions?.transcriptsRoot ? { transcriptsRoot: sessions.transcriptsRoot } : {}),
@@ -127,6 +120,19 @@ const searchIndex = on.recall ? SearchIndex.open(join(config.stateDir, 'search.d
   log: (m) => console.error(m),
 }) : undefined;
 searchIndex?.start();
+let reviewNow: AgendaItem | undefined;
+const sources: AgendaSources = {
+  git: gitFacts,
+  ...(sessions ? {
+    sessions: () => sessions.scan(), liveSessions: sessions.live, pending: (s) => sessions.pending(s),
+    ...(sessions.activity ? { activity: sessions.activity, lastActive: (cwd: string, sessionId: string, id?: string) => backgroundLastActive(cwd, sessionId, id, sessions.transcriptsRoot), canAttach: !!assistant.openBackground } : {}),
+  } : {}),
+  // an index that should be there but couldn't open, or whose last pass failed; none at all on a Node without node:sqlite
+  ...(on.recall && sqliteAvailable() ? { searchIndex: () => !!searchIndex?.healthy() } : {}),
+  ...(on.backup ? { backup: () => readBackupStatus(config.backup.log) } : {}),
+  ...(outside ? { outside: () => outside.items(), outsideError: () => outside.githubError() } : {}),
+  ...(on.logbook ? { review: () => (reviewNow && !reviewSeen(config.stateDir, reviewNow.fingerprint) ? reviewNow : undefined) } : {}),
+};
 const runner = new Runner({ logDir: config.logDir, onReady: (id, url) => app.onReady(id, url), onStatus: (id, st, from) => app.onStatus(id, st, from) });
 let proxyUp = false;
 app = createApp({

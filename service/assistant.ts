@@ -4,6 +4,7 @@
 // Every part is optional, and a feature whose part is missing hides rather than showing empty:
 //   states                  the chip and button on each row, and "working" in the menu bar
 //   open, openSession       the row's button, Agenda items, Recall hits, an idea's session
+//   openBackground          an Agenda item for a background session waiting on the person, reopened in a terminal
 //   openNew                 Resume in <assistant>, and starting an idea
 //   lastPrompt              the "Where was I?" card's last prompt
 //   sessions                the Agenda's waiting sessions, the Logbook's time and cost, Recall over transcripts;
@@ -11,8 +12,11 @@
 // CUSTOMIZE.md says which to write first for another assistant: open and openNew give the buttons; sessions is the
 // largest and is shaped after Claude Code's own files (claudesessions.ts), so another assistant maps onto it.
 import { execFile } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
-  agentActivity, claudeStates, claudeUrlFor, lastPrompt, liveSessionIds, newSessionUrl, pendingTool, scanSessions, TRANSCRIPTS_DIR,
+  agentActivity, attachScript, claudeCli, claudeStates, claudeUrlFor, lastPrompt, liveSessionIds, newSessionUrl, pendingTool, scanSessions, TRANSCRIPTS_DIR,
   type AgentActivity, type ClaudeSession, type ClaudeState, type PendingTool, type SessionScan,
 } from './claudesessions.ts';
 import type { AssistantId } from './config.ts';
@@ -48,6 +52,8 @@ export interface Assistant {
   /** the project's session, or a new one in its folder */
   open?(dir: string): void;
   openSession?(id: string): void;
+  /** a background session (one with no app session to open), by the short id and folder the assistant listed it with */
+  openBackground?(id: string, cwd: string): void;
   /** a new session in a folder with its first message typed in, for the person to read and send */
   openNew?(dir: string, brief: string): void;
   lastPrompt?(dir: string): LastPrompt | undefined;
@@ -68,6 +74,15 @@ export const claudeAssistant: Assistant = {
   open: (dir) => open(claudeUrlFor(dir), 'open Claude session'),
   openSession: (id) => open(`claude://claude.ai/epitaxy/${id}`, 'open Claude session'),
   openNew: (dir, brief) => open(newSessionUrl(dir, brief), 'new Claude session'),
+  // the desktop app can't show a background session, so Terminal runs `claude attach <id>` from a .command file
+  openBackground: (id, cwd) => {
+    const cli = claudeCli();
+    const script = cli && attachScript(cli, id, cwd);
+    if (!script) return;
+    const file = join(tmpdir(), `oberth-attach-${id}.command`);
+    try { writeFileSync(file, script, { mode: 0o700 }); } catch (err) { console.error(`attach failed: ${(err as Error).message}`); return; }
+    execFile('/usr/bin/open', ['-a', 'Terminal', file], (err) => { if (err) console.error(`attach failed: ${err.message}`); });
+  },
   lastPrompt: (dir) => lastPrompt(dir),
   sessions: {
     scan: (withArchived = false) => scanSessions(undefined, withArchived),
@@ -90,6 +105,6 @@ export function assistantView(a: Assistant) {
   if (a.id === 'none') return null;
   return {
     id: a.id, label: a.label, bundleId: a.bundleId,
-    can: { states: !!a.states, open: !!a.open, openSession: !!a.openSession, openNew: !!a.openNew, lastPrompt: !!a.lastPrompt, sessions: !!a.sessions },
+    can: { states: !!a.states, open: !!a.open, openSession: !!a.openSession, openBackground: !!a.openBackground, openNew: !!a.openNew, lastPrompt: !!a.lastPrompt, sessions: !!a.sessions },
   };
 }

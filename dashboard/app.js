@@ -242,9 +242,11 @@ const SPARK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const AI_ICON = AI?.id === 'claude' ? CLAUDE : SPARK;
 function claudeChip(p) {
   const c = p.assistant;
-  if (!AI || !c?.working) return '';
-  const tip = `${c.title}: ${c.working ? 'working now' : `last active ${ago(c.at)}`}${c.others ? `, and ${plural(c.others, 'more session')}` : ''}`;
-  return `<span class="chip c work" title="${esc(tip)}">${AI_ICON}${esc(AI.label)} working</span>`;
+  if (!AI || !(c?.working || c?.waiting)) return '';
+  const more = c.others ? `, and ${plural(c.others, 'more session')}` : '';
+  // waiting is Needs you, so it takes the orange
+  if (c.waiting) return `<span class="chip c wait" title="${esc(`${c.title}: waiting for your answer${more}`)}">${AI_ICON}${esc(AI.label)} waiting</span>`;
+  return `<span class="chip c work" title="${esc(`${c.title}: working now${more}`)}">${AI_ICON}${esc(AI.label)} working</span>`;
 }
 const claudeTip = (p) => (p.assistant ? `Open “${p.assistant.title}” in ${AI?.label}` : `New ${AI?.label} session on this project`);
 
@@ -302,7 +304,7 @@ function iconButtons(p) {
     slot(p.repoUrl && `<a class="ib" href="${esc(p.repoUrl)}" target="_blank" rel="noopener" title="${esc(forge(p.repoUrl))}: ${esc(p.repoUrl)}">${repoIcon(p.repoUrl)}</a>`),
     slot(p.phone && `<button class="ib" data-act="phone" title="Open on phone (restarts it on the local network)">${PHONE}</button>`),
     // grey: no session yet (a click starts one); in colour: it has one; a pulsing blue dot: the assistant is working in it
-    slot(AI?.can.open && `<button class="ib claude${p.assistant ? '' : ' none'}" data-act="assistant" title="${esc(claudeTip(p))}">${AI_ICON}${p.assistant?.working ? '<span class="pip work"></span>' : ''}</button>`),
+    slot(AI?.can.open && `<button class="ib claude${p.assistant ? '' : ' none'}" data-act="assistant" title="${esc(claudeTip(p))}">${AI_ICON}${p.assistant?.waiting ? '<span class="pip wait"></span>' : p.assistant?.working ? '<span class="pip work"></span>' : ''}</button>`),
     `<button class="ib" data-act="editor" title="Open in ${esc(EDITOR)}">${CODE}</button>`,
     `<button class="ib" data-act="finder" title="Show in Finder">${FOLDER}</button>`,
     `<button class="ib pin${p.pinned ? ' on' : ''}" data-act="${p.pinned ? 'unpin' : 'pin'}" title="${p.pinned ? 'Unpin' : 'Pin to the top of its group'}">${PIN(p.pinned)}</button>`,
@@ -344,7 +346,7 @@ function summary(visible) {
 
 // ---------- the Agenda: what is waiting for the owner (see docs/architecture.md, "The Agenda") ----------
 
-const mainLabel = (it, p) => ({ session: 'Open session', assistant: p?.assistant ? 'Open session' : 'New session', tab: it.action.tab === 'about' ? 'About' : 'Git', 'backup-log': 'Show log', url: it.action.url?.startsWith('https://github.com/') ? 'Open on GitHub' : 'Open site', review: 'Open review' })[it.action.kind];
+const mainLabel = (it, p) => ({ session: 'Open session', background: 'Open in Terminal', assistant: p?.assistant ? 'Open session' : 'New session', tab: it.action.tab === 'about' ? 'About' : 'Git', 'backup-log': 'Show log', url: it.action.url?.startsWith('https://github.com/') ? 'Open on GitHub' : 'Open site', review: 'Open review' })[it.action.kind];
 
 const backOn = (ms) => new Date(ms).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
 // when something put off comes back, read forward: "today at 17:37", "tomorrow at 09:00", "on Monday at 09:00", then the date
@@ -378,7 +380,7 @@ function agendaRow(it) {
 
 function renderAgenda() {
   const h = agenda.health;
-  const notes = [h?.sessions && !h.sessions.ok && `Can't read ${AI?.label ?? 'the assistant'}'s sessions, so this list may be missing items.`, h?.activity && !h.activity.ok && `Can't ask ${AI?.label ?? 'the assistant'} what its sessions are doing, so a permission prompt may show late.`, h?.backup && !h.backup.ok && "Can't read the backup log.", h?.outside && !h.outside.ok && `${h.outside.error}, so issues from others may be missing.`].filter(Boolean);
+  const notes = [h?.sessions && !h.sessions.ok && `Can't read ${AI?.label ?? 'the assistant'}'s sessions, so this list may be missing items.`, h?.activity && !h.activity.ok && `Can't ask ${AI?.label ?? 'the assistant'} what its sessions are doing, so a permission prompt may show late.`, h?.search && !h.search.ok && "Can't keep the search index up to date, so search may miss what was said recently, or match only one exact phrase.", h?.backup && !h.backup.ok && "Can't read the backup log.", h?.outside && !h.outside.ok && `${h.outside.error}, so issues from others may be missing.`].filter(Boolean);
   const later = agenda.later ?? [];
   $('#agenda').hidden = !agenda.needs.length && !agenda.look.length && !later.length && !notes.length;
   $('#ag-needs-box').hidden = !agenda.needs.length;
@@ -1039,7 +1041,7 @@ async function drawInfo(p) {
     i.node && ['Node', `${esc(i.node)} (nvm)`],
     p.preflight?.length && ['Before launch', p.preflight.map((f) => esc(f.text)).join('<br>')],
     i.liveUrl && ['Live', `<a href="${esc(i.liveUrl)}" target="_blank" rel="noopener">${esc(i.liveUrl)}</a>${p.liveStatus ? `<br><span class="${p.liveStatus.ok ? 'up' : 'down'}">● ${p.liveStatus.ok ? `Answered ${p.liveStatus.status} in ${p.liveStatus.ms} ms` : `Not answering (${esc(p.liveStatus.status ?? p.liveStatus.error)})`}</span> <span class="note">checked ${ago(p.liveStatus.checkedAt)}</span>` : ''}`],
-    AI?.can.states && [AI.label, p.assistant ? `${esc(p.assistant.title)}: ${p.assistant.working ? '<b>working now</b>' : `idle, last active ${ago(p.assistant.at)}`}${p.assistant.others ? `, and ${plural(p.assistant.others, 'more session')}` : ''}` : `No ${esc(AI.label)} session`],
+    AI?.can.states && [AI.label, p.assistant ? `${esc(p.assistant.title)}: ${p.assistant.waiting ? '<b>waiting for your answer</b>' : p.assistant.working ? '<b>working now</b>' : `idle, last active ${ago(p.assistant.at)}`}${p.assistant.others ? `, and ${plural(p.assistant.others, 'more session')}` : ''}` : `No ${esc(AI.label)} session`],
     ['Log', `<code>${esc(i.logPath)}</code>`],
   ].filter(Boolean);
   $('#p-info').innerHTML = `${settingsCard(p, i)}<div class="sec"><h4>How it runs</h4><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;

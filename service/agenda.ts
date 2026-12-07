@@ -16,6 +16,8 @@ export const ASK_LIMITS = { text: 200, detail: 1000, open: 10 };
 
 export type AgendaAction =
   | { kind: 'session'; sessionId: string }
+  /** a background session, which has no app session: reopened in a terminal by its short id (Assistant.openBackground) */
+  | { kind: 'background'; id: string; cwd: string }
   /** the project's newest assistant session, or a new one */
   | { kind: 'assistant' }
   | { kind: 'tab'; tab: 'git' | 'about' }
@@ -64,6 +66,10 @@ export interface AgendaInputs {
   pending: Map<string, PendingTool>;
   /** what the assistant itself says each session is doing, by session id, for the sessions it lists (agentActivity) */
   status?: Map<string, AgentStatus>;
+  /** sessions running in the background (no app session), as the assistant lists them */
+  background?: BackgroundSession[];
+  /** whether a background session can be opened; without it its item opens the project's newest session */
+  canAttach?: boolean;
   git: Map<string, GitFacts | null>;
   backup: BackupStatus | null;
   /** released work seen from outside, already as items (outside.ts) */
@@ -71,6 +77,11 @@ export interface AgendaInputs {
   /** the pointer to last week's review (review.ts) */
   review?: AgendaItem;
 }
+
+export interface BackgroundSession { sessionId: string; id?: string; name?: string; cwd: string; status?: string; lastAt?: number }
+
+/** Background sessions stopped on the person: a question or a permission prompt. */
+const BG_WAITING = new Set(['blocked', 'waiting']);
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
@@ -168,6 +179,19 @@ export function allItems(i: AgendaInputs, state: AgendaState, now: number): Agen
     if (!p && (hiddenDirs.has(s.folder) || !parents.has(s.folder))) continue;
     const need = sessionNeed(s, i.live.has(s.id), i.pending.get(s.id), now, i.status?.get(s.id));
     if (need) items.push({ ...need, key: `session:${s.id}`, source: 'session', projectId: p?.id, where: p?.name ?? s.title, action: { kind: 'session', sessionId: s.id } });
+  }
+  // a background session belongs to the deepest project its folder is in; hidden projects stay quiet
+  const deepest = [...i.projects].sort((a, b) => b.dir.length - a.dir.length);
+  for (const b of i.background ?? []) {
+    if (!b.status || !BG_WAITING.has(b.status)) continue;
+    const p = deepest.find((x) => b.cwd === x.dir || b.cwd.startsWith(`${x.dir}/`));
+    if (!p || p.hidden) continue;
+    items.push({
+      key: `background:${b.sessionId}`, level: 'needs', source: 'session', projectId: p.id, where: p.name,
+      title: 'A background session is waiting for you', ...(b.name ? { detail: b.name } : {}),
+      since: b.lastAt ?? now, fingerprint: `background:${b.lastAt ?? ''}`,
+      action: i.canAttach && b.id ? { kind: 'background', id: b.id, cwd: b.cwd } : { kind: 'assistant' },
+    });
   }
   const known = new Set(i.sessions.map((s) => s.id));
   for (const a of state.asks) {
@@ -351,6 +375,12 @@ export interface AgendaSources {
   pending?(s: ClaudeSession): PendingTool | undefined;
   /** what the assistant says its sessions are doing (AssistantSessions.activity): undefined, no way to ask; null, it failed */
   activity?(): Promise<AgentActivity | null | undefined>;
+  /** when a background session last moved (backgroundLastActive), for its "since" */
+  lastActive?(cwd: string, sessionId: string, id?: string): number | undefined;
+  /** whether a background session can be opened (Assistant.openBackground) */
+  canAttach?: boolean;
+  /** whether the search index is working: undefined where there is none to have, false when it can't open or update */
+  searchIndex?(): boolean | undefined;
   git(dir: string): Promise<GitFacts | null>;
   backup?(): BackupStatus | null;
   /** outside-world items, and why GitHub couldn't be asked (outside.ts); absent where it isn't wired */
@@ -365,6 +395,8 @@ export interface AgendaHealth {
   sessions?: { ok: boolean; files: number; parsed: number; summaries: number };
   /** absent when there is no way to ask the assistant what its sessions are doing; not ok when asking failed */
   activity?: { ok: boolean };
+  /** absent without a search index to keep; not ok when it can't open or update, so search matches one exact phrase */
+  search?: { ok: boolean };
   backup?: { ok: boolean };
   outside?: { ok: boolean; error?: string };
 }
@@ -396,7 +428,13 @@ export class Agenda {
         const t = live.has(s.id) ? sources.pending?.(s) : undefined;
         if (t) pending.set(s.id, t);
       }
-      return { scan, activityRead: activity === undefined ? undefined : activity !== null, sessions: scan.sessions, live, pending, status, backup: sources.backup?.() ?? null, outside: sources.outside?.() ?? [], review: sources.review?.() };
+      const background: BackgroundSession[] = [];
+      for (const [sessionId, a] of activity ?? []) {
+        if (a.kind !== 'background' || !a.cwd) continue;
+        const lastAt = sources.lastActive?.(a.cwd, sessionId, a.id);
+        background.push({ sessionId, cwd: a.cwd, ...(a.id ? { id: a.id } : {}), ...(a.name ? { name: a.name } : {}), ...(a.status ? { status: a.status } : {}), ...(lastAt ? { lastAt } : {}) });
+      }
+      return { scan, activityRead: activity === undefined ? undefined : activity !== null, sessions: scan.sessions, live, pending, status, background, canAttach: !!sources.canAttach, backup: sources.backup?.() ?? null, outside: sources.outside?.() ?? [], review: sources.review?.() };
     })();
   }
 
@@ -418,7 +456,8 @@ export class Agenda {
     const list = buildAgenda(inputs, loadAgendaState(this.o.stateDir), this.time());
     const outsideError = this.o.sources.outsideError?.();
     const { sources } = this.o;
-    return { ...list, health: { ...(sources.sessions ? { sessions: { ok: sessionsReadable(scan), files: scan.files, parsed: scan.parsed, summaries: scan.summaries } } : {}), ...(activityRead !== undefined ? { activity: { ok: activityRead } } : {}), ...(sources.backup ? { backup: { ok: inputs.backup !== null } } : {}), ...(this.o.sources.outside ? { outside: { ok: !outsideError, ...(outsideError ? { error: outsideError } : {}) } } : {}) } };
+    const searchOk = sources.searchIndex?.();
+    return { ...list, health: { ...(sources.sessions ? { sessions: { ok: sessionsReadable(scan), files: scan.files, parsed: scan.parsed, summaries: scan.summaries } } : {}), ...(activityRead !== undefined ? { activity: { ok: activityRead } } : {}), ...(searchOk !== undefined ? { search: { ok: searchOk } } : {}), ...(sources.backup ? { backup: { ok: inputs.backup !== null } } : {}), ...(this.o.sources.outside ? { outside: { ok: !outsideError, ...(outsideError ? { error: outsideError } : {}) } } : {}) } };
   }
 
   /** The item as currently shown, Later ones included, so nothing can be acted on that the list didn't hand out. */

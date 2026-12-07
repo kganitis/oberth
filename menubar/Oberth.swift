@@ -5,7 +5,7 @@ import UserNotifications
 
 struct ForeignView: Decodable { let pid: Int; let port: Int }
 struct ScriptView: Decodable { let status: String; let startedAt: Double; let endedAt: Double? }
-struct SessionView: Decodable { let title: String; let working: Bool }
+struct SessionView: Decodable { let title: String; let working: Bool; let waiting: Bool? }
 struct AboutView: Decodable { let description: String? }
 struct HolderView: Decodable { let kind: String; let name: String?; let pid: Int; let command: String? }
 struct ConflictView: Decodable { let port: Int; let holder: HolderView }
@@ -387,8 +387,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     else { detail = "\(p.status)…" }
     let ai = setup.assistant
     let working = p.assistant?.working == true
-    let rowDetail = working && errs == 0 ? "\(detail) · \(ai?.label ?? "assistant") working" : detail
-    let rowColor: NSColor = errs > 0 ? .systemRed : working ? .systemOrange : .secondaryLabelColor
+    let waiting = p.assistant?.waiting == true
+    let rowDetail = waiting && errs == 0 ? "\(detail) · \(ai?.label ?? "assistant") waiting for you" : working && errs == 0 ? "\(detail) · \(ai?.label ?? "assistant") working" : detail
+    let rowColor: NSColor = errs > 0 ? .systemRed : working || waiting ? .systemOrange : .secondaryLabelColor
     let page = p.status == "running" && p.kind != "window" && p.mode == "local" ? p.url.map { p.page($0) } : nil
     if let page = page {
       let open = add(p.name, icon: icons[p.id], detail: rowDetail, detailColor: rowColor) { openInBrowser(page) }
@@ -490,10 +491,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     for p in rest {
       let failed = p.status == "failed"
       let working = p.assistant?.working == true
+      let waiting = p.assistant?.waiting == true
       // pre-flight findings are grey like the dashboard's: nothing has failed yet
       let pre = p.preflight ?? []
-      let row = add(p.name, icon: icons[p.id], detail: failed ? "failed" : working ? "\(setup.assistant?.label ?? "assistant") working" : pre.first?.short ?? (p.kind == "window" ? "window" : nil),
-                    detailColor: failed ? .systemRed : working ? .systemOrange : .secondaryLabelColor) { post("\(path(p))/launch", ["mode": "local"]) }
+      let row = add(p.name, icon: icons[p.id], detail: failed ? "failed" : waiting ? "\(setup.assistant?.label ?? "assistant") waiting for you" : working ? "\(setup.assistant?.label ?? "assistant") working" : pre.first?.short ?? (p.kind == "window" ? "window" : nil),
+                    detailColor: failed ? .systemRed : working || waiting ? .systemOrange : .secondaryLabelColor) { post("\(path(p))/launch", ["mode": "local"]) }
       let preText = pre.map { $0.text }.joined(separator: "\n")
       row.toolTip = [failed ? p.error : p.about?.description, preText.isEmpty ? nil : preText].compactMap { $0 }.joined(separator: "\n\n")
       if let ai = setup.assistant, ai.can.open {

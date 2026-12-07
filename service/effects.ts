@@ -10,6 +10,8 @@ export interface Effects {
   openAssistant(dir: string): void;
   /** that exact session, where openAssistant picks the project's newest */
   openSession(id: string): void;
+  /** a background session in a terminal (Assistant.openBackground) */
+  openBackground(id: string, cwd: string): void;
   /** a new session in that folder, with its first message typed in (starting an idea, Resume) */
   openNewSession(dir: string, prompt: string): void;
   openInEditor(dir: string): void;
@@ -33,6 +35,7 @@ export function makeEffects(o: { browser: string; editor: Editor; assistant: Ass
     openUrl: (url) => run(browserArgs(o.browser, url), 'open page'),
     openAssistant: (dir) => a.open?.(dir),
     openSession: (id) => a.openSession?.(id),
+    openBackground: (id, cwd) => a.openBackground?.(id, cwd),
     openNewSession: (dir, prompt) => a.openNew?.(dir, prompt),
     openInEditor: (dir) => o.editor.openFolder(dir),
     openFile: (path, line) => o.editor.openFile(path, line),

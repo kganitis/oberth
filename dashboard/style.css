@@ -184,6 +184,7 @@ h2 + .list > .row:first-child { border-top: none; }
 .chip.c { color: var(--claude); background: var(--claude-bg); display: inline-flex; gap: 3px; align-items: center; }
 .chip.c svg { width: 10px; height: 10px; }
 .chip.c.work { animation: pulse 1.4s ease-in-out infinite; }
+.chip.c.wait { color: var(--d); background: var(--d-bg); }
 button.chip { border: none; cursor: pointer; }
 button.chip.st:hover { color: var(--text); }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; }
@@ -243,6 +244,7 @@ button.launch:hover { background: var(--u-bg); }
 .ib.claude.none:hover svg { opacity: .85; filter: none; }
 .ib .pip { position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--card); }
 .ib.claude .pip.work { background: var(--blue); animation: pulse 1.2s ease-in-out infinite; }
+.ib.claude .pip.wait { background: var(--amber); }
 .pip.up { background: var(--green); } .pip.down { background: var(--red); }
 
 /* Now: what is live and what waits for you, beside the list */

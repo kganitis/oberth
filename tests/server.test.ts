@@ -57,7 +57,7 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
     iconsDir: makeTree({ 'app.svg': '<svg>app</svg>' }),
     dashboardDir: opts.dashboardDir ?? makeTree({ 'index.html': '<html><head><title>x</title></head><body></body></html>', 'app.js': '', 'logbook.html': '<html><head><title>l</title></head><body>logbook page</body></html>', 'logbook.js': '', 'style.css': '', 'logo.svg': '<svg/>', 'emblem.svg': '<svg/>', 'about.html': '<html>about page</html>' }),
     listeners: async () => opts.listeners?.(dir) ?? [],
-    effects: { openUrl: (u) => opened.push(u), openAssistant: (d) => claude.push(d), openSession: (id) => claude.push(`session ${id}`), openNewSession: (d, q) => claude.push(`new ${d} :: ${q}`), openInEditor: (d) => editor.push(`code ${d}`), openFile: (f, l) => editor.push(`file ${f}:${l}`), revealInFinder: (d) => editor.push(`finder ${d}`), revealFile: (f) => editor.push(`reveal ${f}`), lanIp: () => '192.168.1.24' },
+    effects: { openUrl: (u) => opened.push(u), openAssistant: (d) => claude.push(d), openSession: (id) => claude.push(`session ${id}`), openBackground: (id, cwd) => claude.push(`attach ${id} in ${cwd}`), openNewSession: (d, q) => claude.push(`new ${d} :: ${q}`), openInEditor: (d) => editor.push(`code ${d}`), openFile: (f, l) => editor.push(`file ${f}:${l}`), revealInFinder: (d) => editor.push(`finder ${d}`), revealFile: (f) => editor.push(`reveal ${f}`), lanIp: () => '192.168.1.24' },
     pathEnv: opts.pathEnv ?? process.env.PATH!, freePort: async () => 0, keepWeb: async (m) => m, groupRss: async () => 5_000_000, groupsRss: async (g) => g.length * 1_000_000,
     backupStatus: () => ({ exit: 0, line: 'rsync exit 0', at: 2000, lastCleanAt: 2000 }), version: '9.9.9', configFile: '/cfg/config.json',
     activity,
@@ -567,6 +567,15 @@ test('/api/agenda/open opens the exact session, and refuses a key that is not on
   assert.equal((await s.post('/api/agenda/open', { key: 'backup' })).status, 404);
   assert.equal((await s.call('POST', '/api/agenda/open', {}, { key: 'session:local_abc' })).status, 403);
   assert.equal(s.claude.length, 1);
+});
+
+test('/api/agenda/open reopens a background session by the id and folder Claude Code listed, never from the request', async () => {
+  const s = setup({ sources: (dir) => ({ activity: async () => new Map([['a3aca2cc-5686', { kind: 'background', status: 'blocked' as const, cwd: dir, id: 'a3aca2cc', name: 'review' }]]), canAttach: true }) });
+  const a = JSON.parse((await s.call('GET', '/api/agenda', { 'X-Oberth-Token': TOKEN })).body);
+  const it = a.needs.find((x: any) => x.key === 'background:a3aca2cc-5686');
+  assert.ok(it);
+  assert.equal((await s.post('/api/agenda/open', { key: it.key, id: 'ffffffff', cwd: '/elsewhere' })).status, 200);
+  assert.deepEqual(s.claude.filter((c: string) => c.startsWith('attach')), [`attach a3aca2cc in ${realpathSync(s.dir)}`]);
 });
 
 test('/api/agenda/open reveals the backup log for the backup item', async () => {

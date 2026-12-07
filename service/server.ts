@@ -397,6 +397,7 @@ export function createApp(deps: AppDeps) {
     if (!it) throw new HttpError(404, 'not on the agenda');
     switch (it.action.kind) {
       case 'session': effects.openSession(it.action.sessionId); break;
+      case 'background': effects.openBackground(it.action.id, it.action.cwd); break;
       case 'assistant': effects.openAssistant(find(it.projectId!).dir); break;
       case 'backup-log': effects.revealFile(deps.backupLog ?? BACKUP_LOG); break;
       // a URL the outside-world checks stored, never one from the request; checked again before the browser gets it

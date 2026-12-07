@@ -190,10 +190,16 @@ interface FileRow { path: string; kind: string; size: number; mtime: number; off
 
 const tick = () => new Promise<void>((r) => setImmediate(r));
 
+/** Whether this Node has node:sqlite at all; without it there is no index to have, which isn't a fault. */
+export function sqliteAvailable(): boolean {
+  try { createRequire(import.meta.url)('node:sqlite'); return true; } catch { return false; }
+}
+
 export class SearchIndex {
   private db: DatabaseSync;
   private o: IndexOptions;
   private built = false;
+  private failed?: string;
   private running?: Promise<void>;
   private timer?: NodeJS.Timeout;
 
@@ -237,10 +243,16 @@ export class SearchIndex {
   /** Whether a whole pass has finished, so the index can answer instead of ripgrep. */
   ready(): boolean { return this.built; }
 
+  /** False while the last pass failed: what the index has may be out of date, and the Agenda's health says so. */
+  healthy(): boolean { return !this.failed; }
+
   /** Builds in the background: the first pass after `delayMs` (so the first page serves first), then every `everyMs`. */
   start(delayMs = 10_000, everyMs = 5 * 60_000): void {
     const run = () => {
-      this.refresh().catch((err) => this.o.log?.(`search index: ${(err as Error).message}`)).finally(() => {
+      this.refresh().then(() => { this.failed = undefined; }, (err) => {
+        this.failed = (err as Error).message;
+        this.o.log?.(`search index: ${this.failed}`);
+      }).finally(() => {
         this.timer = setTimeout(run, everyMs);
         this.timer.unref();
       });

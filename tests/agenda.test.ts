@@ -388,3 +388,43 @@ test('outside-world items join the list, except for hidden projects', () => {
   const a = build({ outside: [item('app'), item('quiet')] });
   assert.deepEqual(a.needs.map((i) => i.key), ['outside:site:app']);
 });
+
+const bg = (over: Partial<import('../service/agenda.ts').BackgroundSession> = {}) => ({ sessionId: 'a3aca2cc-5686', id: 'a3aca2cc', name: 'UI review', cwd: '/dev/app', status: 'blocked', lastAt: NOW - HOUR, ...over });
+
+test('a background session stopped on a question is a Needs you item for the project its folder is in, opened in a terminal', () => {
+  const a = build({ background: [bg()], canAttach: true });
+  assert.equal(a.needs.length, 1);
+  const it = a.needs[0];
+  assert.deepEqual([it.key, it.title, it.detail, it.where, it.since, it.source], ['background:a3aca2cc-5686', 'A background session is waiting for you', 'UI review', 'App', NOW - HOUR, 'session']);
+  assert.deepEqual(it.action, { kind: 'background', id: 'a3aca2cc', cwd: '/dev/app' });
+  // a folder inside the project, and the deepest project wins
+  assert.equal(build({ background: [bg({ cwd: '/dev/group/one/src' })], canAttach: true }).needs[0].where, 'One');
+  assert.equal(build({ background: [bg({ status: 'waiting' })], canAttach: true }).needs.length, 1);
+});
+
+test('background sessions that are busy, idle, outside every project or in a hidden one make no item; without attach the project opens', () => {
+  for (const status of ['busy', 'idle', 'done', undefined]) assert.equal(build({ background: [bg({ status })], canAttach: true }).count, 0, String(status));
+  assert.equal(build({ background: [bg({ cwd: '/elsewhere' })], canAttach: true }).count, 0);
+  assert.equal(build({ background: [bg({ cwd: '/dev/application' })], canAttach: true }).count, 0, 'a folder that only starts with the name');
+  assert.equal(build({ background: [bg({ cwd: '/dev/quiet' })], canAttach: true }).count, 0);
+  assert.deepEqual(build({ background: [bg()] }).needs[0].action, { kind: 'assistant' });
+  // Later holds until the transcript moves again
+  assert.notEqual(build({ background: [bg()] }).needs[0].fingerprint, build({ background: [bg({ lastAt: NOW })] }).needs[0].fingerprint);
+});
+
+test('the Agenda reads background sessions from Claude Code\'s list, with when each last moved', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'agenda-'));
+  const list = new Map([['a3aca2cc-5686', { kind: 'background', status: 'blocked' as const, cwd: '/dev/app', id: 'a3aca2cc', name: 'UI review' }], ['i1', { kind: 'interactive', status: 'waiting' as const, cwd: '/dev/app' }]]);
+  const agenda = new Agenda({ stateDir, roots: ['/dev'], sources: { ...sources({ files: 0, parsed: 0, summaries: 0 }), activity: async () => list, lastActive: (cwd, id) => (cwd === '/dev/app' && id === 'a3aca2cc-5686' ? NOW - DAY : undefined), canAttach: true }, now: () => NOW });
+  const v = await agenda.view([{ id: 'app', name: 'App', dir: '/dev/app' }]);
+  assert.deepEqual(v.needs.map((it) => [it.key, it.since, it.action.kind]), [['background:a3aca2cc-5686', NOW - DAY, 'background']]);
+});
+
+test('health says when the search index is broken, and leaves it out when there is none to have', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'agenda-'));
+  const view = (searchIndex?: () => boolean | undefined) => new Agenda({ stateDir, roots: ['/dev'], sources: { ...sources({ files: 0, parsed: 0, summaries: 0 }), ...(searchIndex ? { searchIndex } : {}) } }).view([]);
+  assert.equal((await view()).health.search, undefined);
+  assert.equal((await view(() => undefined)).health.search, undefined);
+  assert.deepEqual((await view(() => false)).health.search, { ok: false });
+  assert.deepEqual((await view(() => true)).health.search, { ok: true });
+});

@@ -282,6 +282,7 @@ export async function agenda(ctx: Ctx): Promise<string> {
   }
   if (a.health.sessions && !a.health.sessions.ok) out.push("Can't read the assistant's sessions, so this list may be missing items.");
   if (a.health.activity && !a.health.activity.ok) out.push("Can't ask the assistant what its sessions are doing, so a permission prompt may show late.");
+  if (a.health.search && !a.health.search.ok) out.push("Can't keep the search index up to date, so search may miss what was said recently, or match only one exact phrase.");
   if (a.health.backup && !a.health.backup.ok) out.push("Can't read the backup log.");
   if (!a.needs.length && !a.look.length) out.push(later.length ? 'Nothing else is waiting for you.' : 'Nothing is waiting for you.');
   return out.join('\n');
