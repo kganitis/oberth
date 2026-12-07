@@ -86,7 +86,7 @@ Kept in Oberth's state, never in the project. Limits: description 200 characters
 - `next` (`--next`; stored as `notes`, and `--notes` still works): what the owner plans, what is waiting on them, and why it is paused, in plain sentences. Not a history of the work: git and `recap` have that, so a commit never makes it stale. Change it when the plans change.
 - Released (`--released "PyPI, name 1.2.0"` or `"live at example.com"`): out where anyone can use it. Separate from the status; set it only when the owner says it is released.
 
-Write them like the existing entries (`oberth list`, `oberth show <id>`): plain, short, no marketing.
+Write them like the existing entries (`oberth list`, `oberth show <id>`): plain and short enough to read at a glance: a one-line description, a Next of one to three short sentences, no marketing, history, file names or reasoning.
 
 ## Asks: leaving something for the owner
 
