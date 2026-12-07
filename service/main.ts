@@ -29,6 +29,7 @@ import { liveUrl as liveUrlOf, repoUrl } from './live.ts';
 import { pypiVersion, pyprojectName, visibilityOf } from './facts.ts';
 import { listListeners } from './ports.ts';
 import { Recall } from './recall.ts';
+import { SearchIndex } from './searchindex.ts';
 import { Runner } from './runner.ts';
 import { ScriptRunner } from './scripts.ts';
 import { createApp } from './server.ts';
@@ -119,6 +120,13 @@ const sources: AgendaSources = {
   ...(outside ? { outside: () => outside.items(), outsideError: () => outside.githubError() } : {}),
   ...(on.logbook ? { review: () => (reviewNow && !reviewSeen(config.stateDir, reviewNow.fingerprint) ? reviewNow : undefined) } : {}),
 };
+// what was said in sessions and the projects' docs, indexed in the background for search; a cache, rebuilt if deleted
+const searchIndex = on.recall ? SearchIndex.open(join(config.stateDir, 'search.db'), {
+  ...(sessions?.transcriptsRoot ? { transcriptsRoot: sessions.transcriptsRoot } : {}),
+  docRoots: () => withSelf<{ dir: string }>(projects(), self).map((p) => p.dir),
+  log: (m) => console.error(m),
+}) : undefined;
+searchIndex?.start();
 const runner = new Runner({ logDir: config.logDir, onReady: (id, url) => app.onReady(id, url), onStatus: (id, st, from) => app.onStatus(id, st, from) });
 let proxyUp = false;
 app = createApp({
@@ -156,6 +164,7 @@ app = createApp({
       ...(sessions ? { sessions: () => sessions.scan(true).sessions, transcriptsRoot: sessions.transcriptsRoot } : {}),
       about: () => loadAbout(config.stateDir),
       ideas: () => (on.ideas ? loadIdeas(config.stateDir) : []),
+      ...(searchIndex ? { index: searchIndex } : {}),
     }),
   } : {}),
   ...(on.agenda ? { agenda: new Agenda({ stateDir: config.stateDir, roots: config.roots.map((r) => realOr(r.path)), sources }) } : {}),

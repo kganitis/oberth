@@ -18,7 +18,7 @@ If you keep a folder full of side projects, you know the routine: which one was 
 - **Keeps an About for each project**: your one-line description, a status (active, paused, shelved, finished, idea), a Released mark, and notes on where you left it. A paused or shelved project opens with a "Where was I?" card: your last prompt, what is uncommitted or unpushed, recent sessions and commits.
 - **The Agenda** collects what is waiting for you: a Claude session blocked on a question, an ask an agent left you, unpushed work, an issue from a stranger on a released project, a live site that went down. Items Claude can deal with have an Ask Claude button that opens a session with the request already written. What you put off with Later stays in view until it comes back, and the To do filter narrows the projects to those with something waiting.
 - **The Logbook** keeps a permanent week-by-week history of commits, launches and assistant sessions, with the time they took, and reviews last week for you.
-- **Search** finds an exact phrase across every project's code, docs and Abouts, and in what was said in past assistant sessions.
+- **Search** finds words across every project's code, docs and Abouts, and in what was said in past assistant sessions: in any order and with or without accents, from an index it keeps in the background (code is matched as one exact phrase).
 - **Ideas** is a notebook for later, filed from the dashboard, the menu bar, the CLI or an agent; starting one creates the folder, its About and a first session with the brief typed in.
 
 Everything except the launcher can be turned off, and the assistant features work with Claude Code out of the box or not at all, until someone writes the few lines for another assistant.

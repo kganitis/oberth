@@ -8,7 +8,7 @@
 //   node ~/Dev/oberth/scripts/oberth.ts asks   [id|path]
 //   node ~/Dev/oberth/scripts/oberth.ts done   <ask id>
 //   node ~/Dev/oberth/scripts/oberth.ts agenda
-//   node ~/Dev/oberth/scripts/oberth.ts search "exact words" [--project id|path] [--kind code|docs|notes|ideas|sessions]
+//   node ~/Dev/oberth/scripts/oberth.ts search "some words" [--project id|path] [--kind code|docs|notes|ideas|sessions]
 //   node ~/Dev/oberth/scripts/oberth.ts idea   "title" [--note N] [--project id|path|oberth | --here]
 //   node ~/Dev/oberth/scripts/oberth.ts idea   <idea id> --note N
 //   node ~/Dev/oberth/scripts/oberth.ts ideas  [--project id|path | --here]
@@ -80,7 +80,7 @@ async function run(cmd: string | undefined, rest: string[]): Promise<string | un
     case 'agenda': return ops.agenda(ctx);
     case 'search': {
       const { pos, opts } = flags(rest, ['project', 'kind']);
-      if (pos.length !== 1) fail('Usage: oberth search "exact words" [--project id|path] [--kind code|docs|notes|ideas|sessions]');
+      if (pos.length !== 1) fail('Usage: oberth search "some words" [--project id|path] [--kind code|docs|notes|ideas|sessions]');
       return ops.search(ctx, pos[0], { project: str(opts.project), kind: str(opts.kind) });
     }
     case 'idea': {

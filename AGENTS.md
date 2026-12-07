@@ -24,7 +24,7 @@ Guidance for coding agents working in this repository. People start with `README
 | Projects | `service/discover.ts` (roots, two levels deep), `service/launchers.ts` (one module per stack), `service/commands.ts` (run plans) |
 | Running | `service/runner.ts`, `service/readiness.ts`, `service/ports.ts`, `service/conflicts.ts`, `service/preflight.ts`, `service/scripts.ts` |
 | HTTP | `service/server.ts` (API and pages), `service/auth.ts` (Host, Origin, token), `service/proxy.ts` (stable addresses) |
-| What it remembers | `service/about.ts`, `service/agenda.ts`, `service/activity.ts`, `service/logbook.ts`, `service/week.ts`, `service/review.ts`, `service/recall.ts`, `service/ideas.ts`, `service/outside.ts`, `service/recap.ts` |
+| What it remembers | `service/about.ts`, `service/agenda.ts`, `service/activity.ts`, `service/logbook.ts`, `service/week.ts`, `service/review.ts`, `service/recall.ts` (search), `service/searchindex.ts` (its index), `service/ideas.ts`, `service/outside.ts`, `service/recap.ts` |
 | Outside itself | `service/effects.ts`, `service/editors.ts`, `service/assistant.ts`, `service/claudesessions.ts`, `service/pricing.ts` |
 | Facts and links | `service/facts.ts`, `service/live.ts`, `service/links.ts`, `service/gitinfo.ts`, `service/icons.ts` |
 | Pages | `dashboard/app.js` (projects, Where you left off, the Now column, drawer, launch control, Agenda, Sessions, Out in the world, Settings, notices, peek, What's new), `dashboard/sidebar.js` (the sidebar's footer, the shortcuts sheet, the go-to keys), `dashboard/ideas.js`, `dashboard/logbook.js`, `dashboard/sidebar.html` (every page's sidebar), `dashboard/style.css` |

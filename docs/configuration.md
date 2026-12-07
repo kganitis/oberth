@@ -50,7 +50,7 @@ Two levels deep means `<root>/x` and `<root>/group/x`. A top-level folder that i
 
 ## Other files in the state folder
 
-Oberth keeps everything it knows in the same folder. You don't edit these by hand, but they are plain JSON and safe to back up or move to another Mac.
+Oberth keeps everything it knows in the same folder. You don't edit these by hand, but they are plain JSON and safe to back up or move to another Mac, except `search.db`, which is a cache.
 
 | File | What |
 |---|---|
@@ -62,6 +62,7 @@ Oberth keeps everything it knows in the same folder. You don't edit these by han
 | `activity/<day>.jsonl` | The Logbook: one file per day of launches, commits and sessions. |
 | `logbook.json`, `outside.json`, `review.json`, `scripts.json` | Bookkeeping for the Logbook, the outside checks, the weekly review and script results. |
 | `icons/<id>.svg` | Your own project icons. One here is used instead of the project's favicon. |
+| `search.db` (and `-wal`, `-shm`) | The search index: what was said in assistant sessions and the projects' docs. A cache, rebuilt in the background if deleted; leave it out of backups. It holds the text of every session, so it keeps the folder's permissions. |
 
 ## A second Oberth beside the installed one
 

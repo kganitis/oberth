@@ -15,7 +15,7 @@ Every project in this folder is listed in Oberth, my local project console (`<ob
 - **A brand-new project** gets a description and status (usually `idea` or `active`) as soon as its folder exists.
 - **Leaving something for me**: use `ask` (or `oberth ask "…"`) when work can't continue without me and the need will outlive this conversation. A question answered in the chat is not an ask. Close it with `close_ask` (or `oberth done <id>`) if it stops applying.
 - **Ideas for later**: when I say something is an idea for later, file it with `idea` (or `oberth idea "…"`), with the project it's for, or none for a new project. Only on my words. Starting one is mine, in the dashboard.
-- **Looking for earlier work**: `search` (or `oberth search "exact words"`) finds exact words across every project's code, docs and Abouts, and in past sessions. Try it when something may already have been solved elsewhere.
+- **Looking for earlier work**: `search` (or `oberth search "some words"`) finds words in any order across every project's code, docs and Abouts, and in past sessions. Try it when something may already have been solved elsewhere.
 - **Writing into the project**: a `.oberth.json` is fine when integration needs it, but tell me, and in a repo that is or may become public keep it out of git via `.git/info/exclude`.
 - **Oberth's own code** changes only in a session in `<oberth>`. If a stack needs support there, propose such a session with a short brief instead of editing it from here.
 - If `oberth` says the service isn't running, say so; don't work around it.

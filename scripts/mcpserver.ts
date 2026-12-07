@@ -55,11 +55,11 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'search', title: 'Search everything', annotations: READ,
-      description: "Finds an exact phrase in every project's code, docs and Abouts, in the owner's ideas, and in what was said in past assistant sessions (with the transcript's path). For \"where did we solve this before?\". One literal phrase: words in another order don't match.",
+      description: "Finds words in every project's code, docs and Abouts, in the owner's ideas, and in what was said in past assistant sessions (with the transcript's path). For \"where did we solve this before?\". Every word must be there, in any order, accents aside, and longer words also match as a start (deploy finds deployed); a query in double quotes is a phrase. Code is matched as one exact phrase.",
       inputSchema: {
         type: 'object', required: ['query'],
         properties: {
-          query: { type: 'string', description: 'The exact words, 2 to 200 characters.' },
+          query: { type: 'string', description: 'The words, 2 to 200 characters.' },
           project: { type: 'string', description: 'Only this project (id or folder path).' },
           kind: { type: 'string', enum: ['code', 'docs', 'notes', 'ideas', 'sessions'], description: 'Only this kind of hit.' },
         },

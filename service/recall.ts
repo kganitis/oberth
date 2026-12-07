@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline';
 import type { About } from './about.ts';
 import type { Idea } from './ideas.ts';
 import { TRANSCRIPTS_DIR, transcriptFolder, type ClaudeSession } from './claudesessions.ts';
-import { isPrompt } from './logbook.ts';
+import { hasAll, parseQuery, spoken, wordSnippet, type SearchIndex } from './searchindex.ts';
 
 export const RECALL_KINDS = ['notes', 'ideas', 'sessions', 'code', 'docs'] as const;
 export type RecallKind = (typeof RECALL_KINDS)[number];
@@ -70,6 +70,8 @@ export interface RecallOptions {
   ideas?: () => Idea[];
   transcriptsRoot?: string;
   rg?: string;
+  /** the full-text index (searchindex.ts); once it is built, sessions and docs come from it and code alone from rg */
+  index?: Pick<SearchIndex, 'ready' | 'sessions' | 'docs'>;
 }
 
 /** A piece of text around the match, on one line. */
@@ -85,20 +87,8 @@ export function snippet(text: string, query: string): string {
  * make up most of a transcript, so that is checked here. Claude Code's private format: anything unexpected gives nothing.
  */
 export function spokenMatch(line: string, query: string): { who: 'You' | 'Claude'; text: string; at: number } | undefined {
-  let e: any;
-  try { e = JSON.parse(line); } catch { return undefined; }
-  const blocks = (c: unknown): string => (Array.isArray(c) ? c.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '');
-  let who: 'You' | 'Claude', text: string;
-  if (isPrompt(e)) {
-    who = 'You';
-    text = typeof e.message.content === 'string' ? e.message.content : blocks(e.message.content);
-  } else if (e?.type === 'assistant' && !e.isSidechain) {
-    who = 'Claude';
-    text = blocks(e.message?.content);
-  } else return undefined;
-  if (!text.toLowerCase().includes(query.toLowerCase())) return undefined;
-  const at = Date.parse(e.timestamp);
-  return { who, text, at: Number.isNaN(at) ? 0 : at };
+  const said = spoken(line);
+  return said && said.text.toLowerCase().includes(query.toLowerCase()) ? said : undefined;
 }
 
 /** One from each project in turn, so a project with many matches can't fill the list. */
@@ -113,8 +103,10 @@ export function takeTurns<T>(items: T[], projectOf: (item: T) => string, limit: 
 }
 
 /**
- * Search across every project by running ripgrep when asked: it took well under a second over dozens of projects and
- * more than a gigabyte of transcripts when measured, so there is no index to build, store or keep fresh. The query is always a literal string.
+ * Search across every project. What people wrote (what was said in sessions, docs) comes from the full-text index
+ * once it is built, so every word has to be there but in any order, accents aside; until then, and for code
+ * always, ripgrep runs when asked, with the query as one literal string. Abouts and ideas are small and in memory,
+ * and are matched word by word like the index.
  */
 export class Recall {
   private o: RecallOptions;
@@ -125,10 +117,13 @@ export class Recall {
   async search(query: string, filter: { project?: string; kind?: RecallKind } = {}): Promise<RecallResult> {
     const projects = this.o.projects().filter((p) => !filter.project || p.id === filter.project);
     const wants = (k: RecallKind) => !filter.kind || filter.kind === k;
+    const index = this.o.index?.ready() ? this.o.index : undefined;
+    const none = (): Search => ({ hits: [], cut: false, missing: false });
     const [files, sessions] = await Promise.all([
-      wants('code') || wants('docs') ? this.searchFiles(query, projects) : { hits: [], cut: false, missing: false },
-      wants('sessions') && this.o.sessions ? this.searchSessions(query, projects) : { hits: [], cut: false, missing: false },
+      wants('code') || (wants('docs') && !index) ? this.searchFiles(query, projects, !!index) : none(),
+      !wants('sessions') || !this.o.sessions ? none() : index ? this.indexedSessions(index, query, projects) : this.searchSessions(query, projects),
     ]);
+    if (index && wants('docs')) files.hits.push(...this.indexedDocs(index, query, projects));
     const hits = [...(wants('notes') ? this.searchNotes(query, projects) : []), ...(wants('ideas') ? this.searchIdeas(query, filter.project) : []), ...sessions.hits, ...files.hits.filter((h) => wants(h.hit.kind))]
       .map(({ hit, target }) => { this.remember(hit.key, target); return hit; });
     return {
@@ -149,38 +144,40 @@ export class Recall {
 
   private searchNotes(query: string, projects: RecallProject[]): Found[] {
     const about = this.o.about();
-    const q = query.toLowerCase();
+    const q = parseQuery(query);
     const out: Found[] = [];
     for (const p of projects) {
       const a = about[p.id];
-      const text = [a?.notes, a?.description].find((t) => t?.toLowerCase().includes(q));
+      const text = [a?.notes, a?.description].find((t) => t && hasAll(t, q));
       if (!text) continue;
-      out.push({ hit: { key: `notes:${p.id}`, kind: 'notes', projectId: p.id, project: p.name, title: 'About', snippet: snippet(text, query) }, target: { type: 'about' } });
+      out.push({ hit: { key: `notes:${p.id}`, kind: 'notes', projectId: p.id, project: p.name, title: 'About', snippet: wordSnippet(text, q) }, target: { type: 'about' } });
     }
     return out.slice(0, LIMIT.notes);
   }
 
   /** Idea titles and notes, so "did I already have this idea?" has an answer. Dropped ones too, marked so. */
   private searchIdeas(query: string, project?: string): Found[] {
-    const q = query.toLowerCase();
+    const q = parseQuery(query);
     const names = new Map(this.o.projects().map((p) => [p.id, p.name]));
     const out: Found[] = [];
     for (const i of this.o.ideas?.() ?? []) {
       if (project && i.projectId !== project) continue;
-      const text = [i.title, ...i.notes.map((n) => n.text)].find((t) => t.toLowerCase().includes(q));
+      const text = [i.title, ...i.notes.map((n) => n.text)].find((t) => hasAll(t, q));
       if (!text) continue;
       const where = i.projectId ? names.get(i.projectId) ?? i.projectId : 'New project';
       const state = i.state === 'open' ? '' : i.state === 'dropped' ? ' (dropped)' : ' (started)';
-      out.push({ hit: { key: `ideas:${i.id}`, kind: 'ideas', projectId: i.projectId ?? '', project: where, title: `Idea: ${i.title}${state}`, snippet: snippet(text, query), at: i.updatedAt }, target: { type: 'idea', id: i.id } });
+      out.push({ hit: { key: `ideas:${i.id}`, kind: 'ideas', projectId: i.projectId ?? '', project: where, title: `Idea: ${i.title}${state}`, snippet: wordSnippet(text, q), at: i.updatedAt }, target: { type: 'idea', id: i.id } });
     }
     return out.sort((a, b) => (b.hit.at ?? 0) - (a.hit.at ?? 0)).slice(0, LIMIT.ideas);
   }
 
-  private async searchFiles(query: string, projects: RecallProject[]): Promise<Search> {
+  /** Code (and docs, while there is no index) with rg, one literal string, first match of each file. */
+  private async searchFiles(query: string, projects: RecallProject[], codeOnly = false): Promise<Search> {
     if (!projects.length) return { hits: [], cut: false, missing: false };
     const found: Found[] = [];
+    const skip = codeOnly ? [...SKIP, ...[...DOCS].map((e) => `*${e}`)] : SKIP;
     const args = [...COMMON, '--with-filename', '--null', '--line-number', '--max-count', '1', '--max-filesize', '1M',
-      ...SKIP.flatMap((g) => ['--glob', `!${g}`]), '-e', query, '--', ...projects.map((p) => p.dir)];
+      ...skip.flatMap((g) => ['--glob', `!${g}`]), '-e', query, '--', ...projects.map((p) => p.dir)];
     const run = await this.rg(args, (l) => {
       const nul = l.indexOf('\0');
       const m = /^(\d+):(.*)$/.exec(l.slice(nul + 1));
@@ -202,7 +199,7 @@ export class Recall {
    * projects are searched, so a project left out of Oberth stays out of the results. A worktree session has a folder
    * of its own, so those are added one file at a time from the session files.
    */
-  private async searchSessions(query: string, projects: RecallProject[]): Promise<Search> {
+  private owners(projects: RecallProject[]): { owner: Map<string, RecallProject>; known: Map<string, ClaudeSession> } {
     const root = this.o.transcriptsRoot ?? TRANSCRIPTS_DIR;
     const owner = new Map<string, RecallProject>(), dirs = new Map<string, RecallProject>();
     for (const p of projects) {
@@ -217,6 +214,45 @@ export class Recall {
       const p = dirs.get(s.folder);
       if (p && s.cwd) owner.set(join(root, transcriptFolder(s.cwd), `${s.cliSessionId}.jsonl`), p);
     }
+    return { owner, known };
+  }
+
+  /** A hit for what was said in a transcript, opening its session when there is a session file for it. */
+  private async sessionHits(chosen: [string, { who: 'You' | 'Claude'; text: string; at: number }][], owner: Map<string, RecallProject>, known: Map<string, ClaudeSession>, snip: (text: string) => string): Promise<Found[]> {
+    const sessionOf = (file: string) => known.get(file.slice(file.lastIndexOf('/') + 1, -'.jsonl'.length));
+    const titles = await this.titles(chosen.map(([file]) => file).filter((f) => !sessionOf(f)));
+    return chosen.flatMap(([file, said]) => {
+      const p = owner.get(file) ?? owner.get(dirname(file));
+      if (!p) return [];
+      const s = sessionOf(file);
+      const target: RecallTarget = s ? { type: 'session', id: s.id } : { type: 'claude', dir: p.dir };
+      return [{ hit: { key: `sessions:${file}`, kind: 'sessions' as const, projectId: p.id, project: p.name, title: s?.title ?? titles.get(file) ?? 'Claude session', snippet: `${said.who}: ${snip(said.text)}`, at: said.at, path: file }, target }];
+    });
+  }
+
+  /** What was said, from the index: every word, any order, the best message of each session. */
+  private async indexedSessions(index: NonNullable<RecallOptions['index']>, query: string, projects: RecallProject[]): Promise<Search> {
+    const { owner, known } = this.owners(projects);
+    const keys = [...owner.keys()];
+    const found = index.sessions(query, { folders: keys.filter((k) => !k.endsWith('.jsonl')), files: keys.filter((k) => k.endsWith('.jsonl')) }, LIMIT.sessions);
+    const q = parseQuery(query);
+    return { hits: await this.sessionHits(found.map((h) => [h.file, h]), owner, known, (t) => wordSnippet(t, q)), cut: false, missing: false };
+  }
+
+  /** Docs from the index, best first. */
+  private indexedDocs(index: NonNullable<RecallOptions['index']>, query: string, projects: RecallProject[]): Found[] {
+    const q = parseQuery(query);
+    const byDir = new Map(projects.map((p) => [p.dir, p]));
+    return index.docs(query, [...byDir.keys()], LIMIT.docs).flatMap((d) => {
+      const p = byDir.get(d.root);
+      if (!p) return [];
+      const title = `${relative(p.dir, d.path)}:${d.line}`;
+      return [{ hit: { key: `docs:${p.id}:${title}`, kind: 'docs' as const, projectId: p.id, project: p.name, title, snippet: wordSnippet(d.text, q), path: d.path, line: d.line }, target: { type: 'file' as const, path: d.path, line: d.line } }];
+    });
+  }
+
+  private async searchSessions(query: string, projects: RecallProject[]): Promise<Search> {
+    const { owner, known } = this.owners(projects);
     const paths = [...owner.keys()];
     if (!paths.length) return { hits: [], cut: false, missing: false };
     // quotes and backslashes are escaped in the file
@@ -249,16 +285,7 @@ export class Recall {
     }
 
     const chosen = [...best].sort(([, a], [, b]) => b.at - a.at).slice(0, LIMIT.sessions);
-    const sessionOf = (file: string) => known.get(file.slice(file.lastIndexOf('/') + 1, -'.jsonl'.length));
-    const titles = await this.titles(chosen.map(([file]) => file).filter((f) => !sessionOf(f)));
-    const hits: Found[] = chosen.flatMap(([file, said]) => {
-      const p = owner.get(file) ?? owner.get(dirname(file));
-      if (!p) return [];
-      const s = sessionOf(file);
-      const target: RecallTarget = s ? { type: 'session', id: s.id } : { type: 'claude', dir: p.dir };
-      return [{ hit: { key: `sessions:${file}`, kind: 'sessions' as const, projectId: p.id, project: p.name, title: s?.title ?? titles.get(file) ?? 'Claude session', snippet: `${said.who}: ${snippet(said.text, query)}`, at: said.at, path: file }, target }];
-    });
-    return { hits, cut, missing };
+    return { hits: await this.sessionHits(chosen, owner, known, (t) => snippet(t, query)), cut, missing };
   }
 
   /** Titles from the transcripts themselves, for the many with no session file. The last one given wins, and a name the owner chose beats a generated one. */

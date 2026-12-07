@@ -1347,7 +1347,8 @@ function searchRecall() {
   }, 250);
 }
 
-const words = (s) => s.toLowerCase().split(/[^a-z0-9.:]+/).filter(Boolean);
+// letters of any alphabet, so Greek typed in the palette is words too
+const words = (s) => s.toLowerCase().split(/[^\p{L}\p{N}.:]+/u).filter(Boolean);
 let palHits = [];
 let palIndex = 0;
 function drawPalette() {
