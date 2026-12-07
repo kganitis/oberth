@@ -1,6 +1,6 @@
 {
   "name": "oberth",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A local console for every project on your Mac: start and stop dev servers, see what is running and what needs you, and pick work back up.",
   "license": "MIT",
   "repository": {
