@@ -128,21 +128,26 @@ export async function ensureDocker(env: Record<string, string>, write: (text: st
 // ---- for the pre-flight check ----
 
 const STALE_MS = 10_000;
+const COLD_MS = 60_000;
 let known: { at: number; up: boolean; checking?: boolean } | undefined;
 
+/** docker info, synchronously, for the pre-flight check. */
+const askNow = (env: Record<string, string>): boolean => {
+  try { execFileSync('docker', ['info', '--format', '{{.ServerVersion}}'], { env, timeout: 5000, stdio: 'ignore' }); return true; } catch { return false; }
+};
+
 /**
- * Whether the Docker daemon answers, for the pre-flight check, which runs on every listing: asked once synchronously,
- * then refreshed in the background when older than 10 s (the answer may be that old).
+ * Whether the Docker daemon answers, for the pre-flight check, which runs on every listing. An answer up to 10 s old is
+ * used as it is; up to a minute old, it is used while a fresh one is fetched in the background (the dashboard's
+ * polling keeps it current); older than that, or never asked, docker is asked now.
  */
-export function dockerRunning(pathEnv: string): boolean {
+export function dockerRunning(pathEnv: string, ask: (env: Record<string, string>) => boolean = askNow, now = Date.now()): boolean {
   const env = { ...process.env, PATH: pathEnv } as Record<string, string>;
-  if (!known) {
-    let up = false;
-    try { execFileSync('docker', ['info', '--format', '{{.ServerVersion}}'], { env, timeout: 5000, stdio: 'ignore' }); up = true; } catch { /* down or missing */ }
-    known = { at: Date.now(), up };
-  } else if (Date.now() - known.at > STALE_MS && !known.checking) {
-    known.checking = true;
-    void systemDocker.info(env).then((s) => { known = { at: Date.now(), up: s === 'up' }; });
+  const age = known ? now - known.at : Infinity;
+  if (age > COLD_MS) known = { at: now, up: ask(env) };
+  else if (age > STALE_MS && !known!.checking) {
+    known!.checking = true;
+    void systemDocker.info(env).then((s) => { known = { at: Date.now(), up: s === 'up' }; }, () => { known!.checking = false; });
   }
-  return known.up;
+  return known!.up;
 }

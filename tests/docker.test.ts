@@ -2,7 +2,7 @@
 // with docker and open faked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ensureDocker, scriptRunsDocker, shellCommands, usesDocker, type DockerState, type DockerTools } from '../service/docker.ts';
+import { dockerRunning, ensureDocker, scriptRunsDocker, shellCommands, usesDocker, type DockerState, type DockerTools } from '../service/docker.ts';
 
 test('usesDocker: docker or docker-compose as the program, through env, or in a shell -c script', () => {
   assert.equal(usesDocker(['docker', 'compose', 'up', '--build']), true);
@@ -116,4 +116,15 @@ test('ensureDocker: a launch stopped while waiting ends the wait quietly', async
   tools.sleep = async (ms) => { await sleep(ms); stopped = true; };
   assert.equal(await ensureDocker(env, () => {}, () => stopped, { tools }), undefined);
   assert.deepEqual(calls, ['info', 'open']);
+});
+
+test('dockerRunning: asks docker when it has no answer or only one over a minute old', () => {
+  let asked = 0;
+  const ask = (up: boolean) => () => { asked++; return up; };
+  const t0 = 1e12;
+  assert.equal(dockerRunning('/x', ask(false), t0), false);
+  assert.equal(dockerRunning('/x', ask(true), t0 + 5000), false, 'a fresh answer is used as it is');
+  assert.equal(asked, 1);
+  assert.equal(dockerRunning('/x', ask(true), t0 + 61_000), true, 'a cold answer is asked again');
+  assert.equal(asked, 2);
 });
