@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, closeSync, constants, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -227,19 +227,111 @@ export async function liveSessionIds(): Promise<Set<string>> {
   return sessionIdsFromEnv(await run(['eww', '-o', 'command=', '-p', pids.join(',')]));
 }
 
+// ---------- what Claude Code itself says each session is doing: `claude agents --json` ----------
+
 /**
- * Claude state per project folder (keyed by the dir as given). Working: the session's process is alive and its
- * last user message is newer than its last turn end. The app may not have saved a pause yet, so a turn paused
- * on a question can read either way; the Agenda asks the transcript instead (pendingTool).
+ * A session's status as `claude agents --json` prints it: `status` for interactive sessions, `state` for background
+ * ones. Seen on 2026-12-07 (Claude Code 2.1.317 and 2.1.337): `busy` while a turn runs, `idle` between turns, and
+ * `waiting` while a permission prompt is up. The CLI's own code maps `requires_action` to `waiting`, and lists the
+ * others too. A value not on this list is kept as unknown: the session is still there, only its status is unclear.
  */
-export function claudeStates(projectDirs: string[], sessions: ClaudeSession[], live: Set<string>): Map<string, ClaudeState> {
+const AGENT_STATUSES = ['busy', 'idle', 'waiting', 'blocked', 'done', 'stopped', 'failed', 'shell'] as const;
+export type AgentStatusValue = (typeof AGENT_STATUSES)[number];
+export interface AgentStatus { status?: AgentStatusValue; kind?: string; pid?: number; cwd?: string; name?: string }
+/** Claude Code's sessions by their CLI session id (ClaudeSession.cliSessionId, the transcript's file name). */
+export type AgentActivity = Map<string, AgentStatus>;
+
+/**
+ * Parses `claude agents --json`. Undocumented beyond "for scripting": anything other than an array of objects gives
+ * undefined, and an entry without a session id is skipped, so a changed format costs the signal, never a wrong one.
+ */
+export function parseAgentList(json: string): AgentActivity | undefined {
+  let all: unknown;
+  try { all = JSON.parse(json); } catch { return undefined; }
+  if (!Array.isArray(all)) return undefined;
+  const out: AgentActivity = new Map();
+  for (const e of all) {
+    if (!e || typeof e !== 'object') continue;
+    const r = e as Record<string, unknown>;
+    const id = str(r.sessionId);
+    if (!id) continue;
+    const raw = str(r.status) ?? str(r.state);
+    const status = AGENT_STATUSES.find((v) => v === raw);
+    out.set(id, {
+      ...(status ? { status } : {}), ...(str(r.kind) ? { kind: str(r.kind) } : {}), ...(Number.isInteger(r.pid) ? { pid: r.pid as number } : {}),
+      ...(str(r.cwd) ? { cwd: str(r.cwd) } : {}), ...(str(r.name) ? { name: str(r.name) } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * Where the `claude` command is. The launchd service's PATH (config.ts, basePath) leaves out ~/.local/bin, where
+ * Claude Code's installer puts it, so that comes first; then Homebrew's and the usual places.
+ */
+export function findClaudeCli(home = homedir(), exists: (p: string) => boolean = isExecutable): string | undefined {
+  return [join(home, '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'].find(exists);
+}
+function isExecutable(p: string): boolean {
+  try { accessSync(p, constants.X_OK); return statSync(p).isFile(); } catch { return false; }
+}
+
+/** Runs `claude agents --json` once; undefined when it fails, times out or prints something unexpected. */
+export function readAgentList(cli: string): Promise<AgentActivity | undefined> {
+  return new Promise((resolve) => {
+    execFile(cli, ['agents', '--json'], { timeout: 5000, maxBuffer: 1024 * 1024 }, (err, out) => resolve(err ? undefined : parseAgentList(out)));
+  });
+}
+
+/**
+ * What `claude agents --json` reads, at most every few seconds: the listing and the Agenda both ask every 5 s,
+ * and it starts a large binary. undefined: there is no `claude` command, so there is nothing to read and nothing
+ * to report. null: there is one, but this time it couldn't be read.
+ */
+export function agentActivityReader(o: { cli: () => string | undefined; read?: (cli: string) => Promise<AgentActivity | undefined>; now?: () => number; maxAgeMs?: number }) {
+  let last: { at: number; value: Promise<AgentActivity | null | undefined> } | undefined;
+  const now = o.now ?? Date.now;
+  return (): Promise<AgentActivity | null | undefined> => {
+    const t = now();
+    if (last && t - last.at < (o.maxAgeMs ?? 4000)) return last.value;
+    const cli = o.cli();
+    const value = cli ? (o.read ?? readAgentList)(cli).then((a) => a ?? null) : Promise.resolve(undefined);
+    last = { at: t, value };
+    return value;
+  };
+}
+
+let cliPath: string | null | undefined;
+/** The machine's own reader: the command is looked up once. */
+export const agentActivity = agentActivityReader({ cli: () => (cliPath === undefined ? (cliPath = findClaudeCli() ?? null) : cliPath) ?? undefined });
+
+/** Claude Code's status for each desktop-app session it lists, keyed by the app's session id. */
+export function statusBySession(sessions: ClaudeSession[], activity: AgentActivity | null | undefined): Map<string, AgentStatus> {
+  const out = new Map<string, AgentStatus>();
+  if (!activity) return out;
+  for (const s of sessions) {
+    const a = s.cliSessionId ? activity.get(s.cliSessionId) : undefined;
+    if (a) out.set(s.id, a);
+  }
+  return out;
+}
+
+/**
+ * Claude state per project folder (keyed by the dir as given). Where Claude Code lists the session (agentActivity),
+ * working is its own word for it: `busy`, or `shell` while a shell command it was given runs. A session waiting on a
+ * permission prompt is not working. Otherwise: the session's process is alive and its last user message is newer
+ * than its last turn end. The app may not have saved a pause yet, so a turn paused on a question can read either
+ * way; the Agenda asks the transcript instead (pendingTool).
+ */
+export function claudeStates(projectDirs: string[], sessions: ClaudeSession[], live: Set<string>, activity?: AgentActivity | null): Map<string, ClaudeState> {
   const out = new Map<string, ClaudeState>();
   for (const dir of projectDirs) {
     const want = real(dir);
     const mine = want ? sessions.filter((s) => s.folder === want).sort((a, b) => b.lastActivityAt - a.lastActivityAt) : [];
     if (!mine.length) continue;
     const s = mine[0];
-    const working = live.has(s.id) && s.latestUserFrameAt > s.lastTurnEdgeAt;
+    const listed = s.cliSessionId ? activity?.get(s.cliSessionId) : undefined;
+    const working = listed?.status ? listed.status === 'busy' || listed.status === 'shell' : live.has(s.id) && s.latestUserFrameAt > s.lastTurnEdgeAt;
     out.set(dir, { sessionId: s.id, title: s.title, at: s.lastActivityAt, working, others: mine.length - 1 });
   }
   return out;

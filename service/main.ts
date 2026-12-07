@@ -114,7 +114,7 @@ const sessions = assistant.sessions;
 let reviewNow: AgendaItem | undefined;
 const sources: AgendaSources = {
   git: gitFacts,
-  ...(sessions ? { sessions: () => sessions.scan(), liveSessions: sessions.live, pending: (s) => sessions.pending(s) } : {}),
+  ...(sessions ? { sessions: () => sessions.scan(), liveSessions: sessions.live, pending: (s) => sessions.pending(s), ...(sessions.activity ? { activity: sessions.activity } : {}) } : {}),
   ...(on.backup ? { backup: () => readBackupStatus(config.backup.log) } : {}),
   ...(outside ? { outside: () => outside.items(), outsideError: () => outside.githubError() } : {}),
   ...(on.logbook ? { review: () => (reviewNow && !reviewSeen(config.stateDir, reviewNow.fingerprint) ? reviewNow : undefined) } : {}),

@@ -378,7 +378,7 @@ function agendaRow(it) {
 
 function renderAgenda() {
   const h = agenda.health;
-  const notes = [h?.sessions && !h.sessions.ok && `Can't read ${AI?.label ?? 'the assistant'}'s sessions, so this list may be missing items.`, h?.backup && !h.backup.ok && "Can't read the backup log.", h?.outside && !h.outside.ok && `${h.outside.error}, so issues from others may be missing.`].filter(Boolean);
+  const notes = [h?.sessions && !h.sessions.ok && `Can't read ${AI?.label ?? 'the assistant'}'s sessions, so this list may be missing items.`, h?.activity && !h.activity.ok && `Can't ask ${AI?.label ?? 'the assistant'} what its sessions are doing, so a permission prompt may show late.`, h?.backup && !h.backup.ok && "Can't read the backup log.", h?.outside && !h.outside.ok && `${h.outside.error}, so issues from others may be missing.`].filter(Boolean);
   const later = agenda.later ?? [];
   $('#agenda').hidden = !agenda.needs.length && !agenda.look.length && !later.length && !notes.length;
   $('#ag-needs-box').hidden = !agenda.needs.length;
@@ -574,6 +574,7 @@ function renderNow() {
   let h = '';
   const hh = agenda.health;
   const unread = [hh?.sessions && !hh.sessions.ok && [`Can't read ${AI?.label ?? 'the assistant'}'s sessions`, 'So asks and waiting sessions may be missing here; the rest of the page is current. Oberth keeps trying.'],
+    hh?.activity && !hh.activity.ok && [`Can't ask ${AI?.label ?? 'the assistant'} what its sessions are doing`, 'So a session waiting for your permission may show late, as a guess after 15 minutes.'],
     hh?.backup && !hh.backup.ok && ["Can't read the backup log", 'So a failed backup may not show here.'], hh?.outside && !hh.outside.ok && [hh.outside.error, 'So issues from others may be missing.']].filter(Boolean);
   h += unread.map(([b, t]) => `<div class="unread"><b>${esc(b)}</b>${esc(t)}</div>`).join('');
   if (agenda.needs.length) h += `<section class="box needs"><h2><span class="needdot"></span>Needs you</h2><div class="nlist">${agenda.needs.map(nowAgenda).join('')}</div></section>`;

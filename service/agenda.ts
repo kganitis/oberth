@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { BackupStatus, BackupStep } from './backupstatus.ts';
 import { inBatches } from './batches.ts';
-import type { ClaudeSession, PendingTool, SessionScan } from './claudesessions.ts';
+import { statusBySession, type AgentActivity, type AgentStatus, type ClaudeSession, type PendingTool, type SessionScan } from './claudesessions.ts';
 import type { GitFacts } from './gitinfo.ts';
 
 /**
@@ -62,6 +62,8 @@ export interface AgendaInputs {
   live: Set<string>;
   /** unanswered tool calls of live sessions, by session id */
   pending: Map<string, PendingTool>;
+  /** what the assistant itself says each session is doing, by session id, for the sessions it lists (agentActivity) */
+  status?: Map<string, AgentStatus>;
   git: Map<string, GitFacts | null>;
   backup: BackupStatus | null;
   /** released work seen from outside, already as items (outside.ts) */
@@ -76,16 +78,25 @@ const shortDate = (ms: number): string => new Date(ms).toLocaleDateString('en-GB
 
 /** Tools that stop until the person answers. */
 const ASKS_PERSON: Record<string, string> = { AskUserQuestion: 'Claude asked you a question', ExitPlanMode: 'A plan is waiting for your approval' };
+/** Statuses of a session that has finished: listed, but not alive. */
+const ENDED = new Set(['done', 'stopped', 'failed']);
 /** Long by nature, so their silence says nothing. */
 const SLOW_TOOLS = new Set(['Agent', 'Task']);
 
 type SessionPart = Pick<AgendaItem, 'level' | 'title' | 'detail' | 'since' | 'fingerprint'>;
 
-/** The one thing a session is waiting on, the most certain signal first; undefined when it needs nothing. */
-function sessionNeed(s: ClaudeSession, live: boolean, tool: PendingTool | undefined, now: number): SessionPart | undefined {
+/**
+ * The one thing a session is waiting on, the most certain signal first; undefined when it needs nothing. `status` is
+ * what Claude Code itself says (claude agents --json), present only for a session it lists.
+ */
+function sessionNeed(s: ClaudeSession, live: boolean, tool: PendingTool | undefined, now: number, status?: AgentStatus): SessionPart | undefined {
   if (live && tool) {
     const asks = ASKS_PERSON[tool.name];
     if (asks) return { level: 'needs', title: clip(tool.question ?? asks, 200), detail: s.title, since: tool.at, fingerprint: `tool:${tool.id}` };
+  }
+  // a permission prompt, which leaves no mark in the transcript; the question above says more when there is one
+  if (status?.status === 'waiting') {
+    return { level: 'needs', title: 'Claude is waiting for your permission', detail: s.title, since: tool?.at || s.lastActivityAt, fingerprint: `waiting:${tool?.id ?? s.lastAssistantUuid ?? s.lastActivityAt}` };
   }
   if (s.interruptedAwaitingPerson) return { level: 'needs', title: 'The app quit during a turn; it is waiting for you', detail: s.title, since: s.lastActivityAt, fingerprint: `quit:${s.lastAssistantUuid}` };
   // a summary describes one finished turn: not a newer one, and not the turn running now
@@ -97,8 +108,9 @@ function sessionNeed(s: ClaudeSession, live: boolean, tool: PendingTool | undefi
     if (sum.status === 'blocked' || sum.status === 'need_input') return { level: 'needs', title: 'Claude is waiting for you', detail: sum.detail && clip(sum.detail, 300), since, fingerprint };
     if (sum.status === 'failed') return { level: 'look', title: 'The last turn failed', detail: sum.detail && clip(sum.detail, 300), since, fingerprint };
   }
-  // a permission prompt leaves no mark of its own: it looks like a tool call that never returns
-  if (live && tool && !SLOW_TOOLS.has(tool.name) && now - tool.at > THRESHOLDS.quiet) {
+  // Without Claude Code's word for it, a permission prompt looks like a tool call that never returns: a guess, used
+  // only for a session it doesn't list with a status. A listed one that is busy is just slow.
+  if (!status?.status && live && tool && !SLOW_TOOLS.has(tool.name) && now - tool.at > THRESHOLDS.quiet) {
     return { level: 'look', title: 'Quiet for 15 minutes; it may be waiting for you', detail: s.title, since: tool.at, fingerprint: `tool:${tool.id}` };
   }
   return undefined;
@@ -154,7 +166,7 @@ export function allItems(i: AgendaInputs, state: AgendaState, now: number): Agen
   for (const s of i.sessions) {
     const p = byDir.get(s.folder);
     if (!p && (hiddenDirs.has(s.folder) || !parents.has(s.folder))) continue;
-    const need = sessionNeed(s, i.live.has(s.id), i.pending.get(s.id), now);
+    const need = sessionNeed(s, i.live.has(s.id), i.pending.get(s.id), now, i.status?.get(s.id));
     if (need) items.push({ ...need, key: `session:${s.id}`, source: 'session', projectId: p?.id, where: p?.name ?? s.title, action: { kind: 'session', sessionId: s.id } });
   }
   const known = new Set(i.sessions.map((s) => s.id));
@@ -337,6 +349,8 @@ export interface AgendaSources {
   sessions?(): SessionScan;
   liveSessions?(): Promise<Set<string>>;
   pending?(s: ClaudeSession): PendingTool | undefined;
+  /** what the assistant says its sessions are doing (AssistantSessions.activity): undefined, no way to ask; null, it failed */
+  activity?(): Promise<AgentActivity | null | undefined>;
   git(dir: string): Promise<GitFacts | null>;
   backup?(): BackupStatus | null;
   /** outside-world items, and why GitHub couldn't be asked (outside.ts); absent where it isn't wired */
@@ -349,6 +363,8 @@ export interface AgendaSources {
 export interface AgendaHealth {
   /** absent without an assistant, or without the backup module */
   sessions?: { ok: boolean; files: number; parsed: number; summaries: number };
+  /** absent when there is no way to ask the assistant what its sessions are doing; not ok when asking failed */
+  activity?: { ok: boolean };
   backup?: { ok: boolean };
   outside?: { ok: boolean; error?: string };
 }
@@ -360,7 +376,7 @@ const sessionsReadable = (s: SessionScan): boolean => s.files === 0 || (s.parsed
 
 export class Agenda {
   private o: { stateDir: string; roots: string[]; sources: AgendaSources; now?: () => number; fastMs?: number; gitMs?: number };
-  private fast?: { at: number; value: Promise<Pick<AgendaInputs, 'sessions' | 'live' | 'pending' | 'backup' | 'outside' | 'review'> & { scan: SessionScan }> };
+  private fast?: { at: number; value: Promise<Pick<AgendaInputs, 'sessions' | 'live' | 'pending' | 'status' | 'backup' | 'outside' | 'review'> & { scan: SessionScan; activityRead?: boolean }> };
   private slow?: { at: number; value: Promise<Map<string, GitFacts | null>> };
 
   constructor(o: Agenda['o']) { this.o = o; }
@@ -371,13 +387,16 @@ export class Agenda {
     const { sources } = this.o;
     return (async () => {
       const scan = sources.sessions?.() ?? { sessions: [], files: 0, parsed: 0, summaries: 0 };
-      const live = (await sources.liveSessions?.()) ?? new Set<string>();
+      const [ps, activity] = await Promise.all([sources.liveSessions?.(), sources.activity?.()]);
+      const status = statusBySession(scan.sessions, activity);
+      // alive by either signal: Claude Code lists a session while its process runs, and ps still catches one it doesn't list
+      const live = new Set([...(ps ?? []), ...[...status].filter(([, a]) => !(a.status && ENDED.has(a.status))).map(([id]) => id)]);
       const pending = new Map<string, PendingTool>();
       for (const s of scan.sessions) {
         const t = live.has(s.id) ? sources.pending?.(s) : undefined;
         if (t) pending.set(s.id, t);
       }
-      return { scan, sessions: scan.sessions, live, pending, backup: sources.backup?.() ?? null, outside: sources.outside?.() ?? [], review: sources.review?.() };
+      return { scan, activityRead: activity === undefined ? undefined : activity !== null, sessions: scan.sessions, live, pending, status, backup: sources.backup?.() ?? null, outside: sources.outside?.() ?? [], review: sources.review?.() };
     })();
   }
 
@@ -386,20 +405,20 @@ export class Agenda {
     return inBatches(shown.map((p) => async () => [p.id, await this.o.sources.git(p.dir)] as const), 4).then((all) => new Map(all));
   }
 
-  private async inputs(projects: AgendaProject[]): Promise<{ inputs: AgendaInputs; scan: SessionScan }> {
+  private async inputs(projects: AgendaProject[]): Promise<{ inputs: AgendaInputs; scan: SessionScan; activityRead?: boolean }> {
     const now = this.time();
     if (!this.fast || now - this.fast.at >= (this.o.fastMs ?? 5000)) this.fast = { at: now, value: this.readFast() };
     if (!this.slow || now - this.slow.at >= (this.o.gitMs ?? 30_000)) this.slow = { at: now, value: this.readGit(projects) };
-    const [{ scan, ...fast }, git] = await Promise.all([this.fast.value, this.slow.value]);
-    return { scan, inputs: { ...fast, git, projects, roots: this.o.roots, assistant: !!this.o.sources.sessions } };
+    const [{ scan, activityRead, ...fast }, git] = await Promise.all([this.fast.value, this.slow.value]);
+    return { scan, activityRead, inputs: { ...fast, git, projects, roots: this.o.roots, assistant: !!this.o.sources.sessions } };
   }
 
   async view(projects: AgendaProject[]): Promise<AgendaView> {
-    const { inputs, scan } = await this.inputs(projects);
+    const { inputs, scan, activityRead } = await this.inputs(projects);
     const list = buildAgenda(inputs, loadAgendaState(this.o.stateDir), this.time());
     const outsideError = this.o.sources.outsideError?.();
     const { sources } = this.o;
-    return { ...list, health: { ...(sources.sessions ? { sessions: { ok: sessionsReadable(scan), files: scan.files, parsed: scan.parsed, summaries: scan.summaries } } : {}), ...(sources.backup ? { backup: { ok: inputs.backup !== null } } : {}), ...(this.o.sources.outside ? { outside: { ok: !outsideError, ...(outsideError ? { error: outsideError } : {}) } } : {}) } };
+    return { ...list, health: { ...(sources.sessions ? { sessions: { ok: sessionsReadable(scan), files: scan.files, parsed: scan.parsed, summaries: scan.summaries } } : {}), ...(activityRead !== undefined ? { activity: { ok: activityRead } } : {}), ...(sources.backup ? { backup: { ok: inputs.backup !== null } } : {}), ...(this.o.sources.outside ? { outside: { ok: !outsideError, ...(outsideError ? { error: outsideError } : {}) } } : {}) } };
   }
 
   /** The item as currently shown, Later ones included, so nothing can be acted on that the list didn't hand out. */

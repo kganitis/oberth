@@ -81,6 +81,46 @@ test('a tool call silent for over 15 minutes is worth a look; a subagent is not'
   assert.equal(build({ sessions: [session()], live, pending: new Map([['local_1', { id: 't', name: 'Agent', at: old }]]) }).look.length, 0);
 });
 
+// What Claude Code says (claude agents --json), as statusBySession hands it to the Agenda; samples from 2026-12-07's probes.
+const said = (status?: 'busy' | 'idle' | 'waiting') => new Map([['local_1', status ? { status, kind: 'interactive', pid: 54263 } : { kind: 'interactive' }]]);
+const bash = (at: number) => new Map([['local_1', { id: 't', name: 'Bash', at }]]);
+
+test('a session Claude Code says is waiting is Needs you at once: a permission prompt', () => {
+  const a = build({ sessions: [session()], live: new Set(['local_1']), status: said('waiting'), pending: bash(NOW - 5000) });
+  assert.equal(a.needs.length, 1);
+  assert.equal(a.needs[0].title, 'Claude is waiting for your permission');
+  assert.equal(a.needs[0].detail, 'A session');
+  assert.equal(a.needs[0].since, NOW - 5000);
+  assert.equal(a.needs[0].fingerprint, 'waiting:t');
+  // with no call in the transcript's tail, it dates from the session's last activity and is fingerprinted by the turn
+  const b = build({ sessions: [session()], live: new Set(['local_1']), status: said('waiting') });
+  assert.deepEqual([b.needs[0].since, b.needs[0].fingerprint], [NOW - HOUR, 'waiting:u1']);
+});
+
+test('waiting on a question shows the question, not the permission line', () => {
+  const t = { id: 't1', name: 'AskUserQuestion', at: NOW - 1000, question: 'Which one?' };
+  const a = build({ sessions: [session()], live: new Set(['local_1']), status: said('waiting'), pending: new Map([['local_1', t]]) });
+  assert.deepEqual(a.needs.map((x) => x.title), ['Which one?']);
+});
+
+test('a listed session that is busy makes no item however long a tool call runs; idle makes none either', () => {
+  const old = NOW - 20 * MIN;
+  assert.equal(build({ sessions: [session()], live: new Set(['local_1']), status: said('busy'), pending: bash(old) }).look.length, 0);
+  assert.equal(build({ sessions: [session()], live: new Set(['local_1']), status: said('idle') }).count, 0);
+});
+
+test('without a status from Claude Code the 15-minute guess still fires: not listed, or listed with a status it does not know', () => {
+  const old = NOW - 20 * MIN;
+  for (const status of [undefined, new Map(), said(undefined)]) {
+    const a = build({ sessions: [session()], live: new Set(['local_1']), pending: bash(old), ...(status ? { status } : {}) });
+    assert.match(a.look[0]?.title ?? '', /^Quiet for 15 minutes/);
+  }
+});
+
+test('the other signals still count for a listed session: a blocked summary of its last turn', () => {
+  assert.equal(build({ sessions: [session({ summary: blocked })], live: new Set(['local_1']), status: said('idle') }).needs[0].title, 'Answer me');
+});
+
 test('a turn cut short by quitting the app is a Needs you item', () => {
   assert.equal(build({ sessions: [session({ interruptedAwaitingPerson: true })] }).count, 1);
 });
@@ -291,6 +331,37 @@ test('health says when session files exist but cannot be read, and when the back
   assert.equal((await view({ files: 3, parsed: 3, summaries: 0 })).health.sessions!.ok, true);
   assert.equal((await view({ files: 9, parsed: 9, summaries: 2 })).health.sessions!.ok, true);
   assert.equal((await view({ files: 0, parsed: 0, summaries: 0 })).health.backup!.ok, false);
+});
+
+test('health says when Claude Code could not be asked, and leaves it out when there is no command to ask', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'agenda-'));
+  const view = (activity?: () => Promise<any>) => new Agenda({ stateDir, roots: ['/dev'], sources: { ...sources({ files: 0, parsed: 0, summaries: 0 }), ...(activity ? { activity } : {}) } }).view([]);
+  assert.equal((await view()).health.activity, undefined);
+  assert.equal((await view(async () => undefined)).health.activity, undefined);
+  assert.deepEqual((await view(async () => null)).health.activity, { ok: false });
+  assert.deepEqual((await view(async () => new Map())).health.activity, { ok: true });
+});
+
+test('a session Claude Code lists counts as alive though ps misses it, and its transcript is read for a question', async () => {
+  const s = session({ cliSessionId: 'c1' });
+  let asked = 0;
+  const a = new Agenda({ stateDir: mkdtempSync(join(tmpdir(), 'agenda-')), roots: ['/dev'], now: () => NOW, sources: {
+    sessions: () => ({ sessions: [s], files: 1, parsed: 1, summaries: 1 }), liveSessions: async () => new Set<string>(),
+    pending: () => { asked++; return { id: 't1', name: 'AskUserQuestion', at: NOW - 1000, question: 'Which one?' }; },
+    activity: async () => new Map([['c1', { status: 'waiting' as const, kind: 'interactive' }]]), git: async () => null,
+  } });
+  const v = await a.view([{ id: 'app', name: 'App', dir: '/dev/app' }]);
+  assert.equal(asked, 1);
+  assert.deepEqual(v.needs.map((x) => x.title), ['Which one?']);
+});
+
+test('a session listed as done is not alive by that alone', async () => {
+  const s = session({ cliSessionId: 'c1' });
+  const a = new Agenda({ stateDir: mkdtempSync(join(tmpdir(), 'agenda-')), roots: ['/dev'], now: () => NOW, sources: {
+    sessions: () => ({ sessions: [s], files: 1, parsed: 1, summaries: 1 }), liveSessions: async () => new Set<string>(),
+    pending: () => ({ id: 't1', name: 'AskUserQuestion', at: NOW - 1000 }), activity: async () => new Map([['c1', { status: 'done' as const }]]), git: async () => null,
+  } });
+  assert.equal((await a.view([{ id: 'app', name: 'App', dir: '/dev/app' }])).count, 0);
 });
 
 test('sessions are read at most every 5 seconds and git every 30', async () => {

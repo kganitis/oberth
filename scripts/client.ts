@@ -281,6 +281,7 @@ export async function agenda(ctx: Ctx): Promise<string> {
     for (const it of later) out.push(`  ${it.where}: ${it.title} (back ${day(it.laterUntil)})`);
   }
   if (a.health.sessions && !a.health.sessions.ok) out.push("Can't read the assistant's sessions, so this list may be missing items.");
+  if (a.health.activity && !a.health.activity.ok) out.push("Can't ask the assistant what its sessions are doing, so a permission prompt may show late.");
   if (a.health.backup && !a.health.backup.ok) out.push("Can't read the backup log.");
   if (!a.needs.length && !a.look.length) out.push(later.length ? 'Nothing else is waiting for you.' : 'Nothing is waiting for you.');
   return out.join('\n');

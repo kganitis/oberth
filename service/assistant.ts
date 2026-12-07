@@ -6,13 +6,14 @@
 //   open, openSession       the row's button, Agenda items, Recall hits, an idea's session
 //   openNew                 Resume in <assistant>, and starting an idea
 //   lastPrompt              the "Where was I?" card's last prompt
-//   sessions                the Agenda's waiting sessions, the Logbook's time and cost, Recall over transcripts
+//   sessions                the Agenda's waiting sessions, the Logbook's time and cost, Recall over transcripts;
+//                           its activity() says what each session is doing, where the assistant can say
 // CUSTOMIZE.md says which to write first for another assistant: open and openNew give the buttons; sessions is the
 // largest and is shaped after Claude Code's own files (claudesessions.ts), so another assistant maps onto it.
 import { execFile } from 'node:child_process';
 import {
-  claudeStates, claudeUrlFor, lastPrompt, liveSessionIds, newSessionUrl, pendingTool, scanSessions, TRANSCRIPTS_DIR,
-  type ClaudeSession, type ClaudeState, type PendingTool, type SessionScan,
+  agentActivity, claudeStates, claudeUrlFor, lastPrompt, liveSessionIds, newSessionUrl, pendingTool, scanSessions, TRANSCRIPTS_DIR,
+  type AgentActivity, type ClaudeSession, type ClaudeState, type PendingTool, type SessionScan,
 } from './claudesessions.ts';
 import type { AssistantId } from './config.ts';
 import type { LastPrompt } from './recap.ts';
@@ -27,6 +28,12 @@ export interface AssistantSessions {
   live(): Promise<Set<string>>;
   /** an unanswered tool call at the end of a live session's transcript */
   pending(s: ClaudeSession): PendingTool | undefined;
+  /**
+   * What the assistant itself says each session is doing (busy, idle, waiting on a permission prompt), by its own
+   * session id (ClaudeSession.cliSessionId). Optional, and more exact than live() and pending() where it exists:
+   * undefined means there is no way to ask, null that asking failed this time; both leave the other signals in charge.
+   */
+  activity?(): Promise<AgentActivity | null | undefined>;
   /** the folder of transcripts, one subfolder per working folder (see transcriptFolder) */
   transcriptsRoot: string;
 }
@@ -54,7 +61,10 @@ export const claudeAssistant: Assistant = {
   id: 'claude',
   label: 'Claude',
   bundleId: 'com.anthropic.claudefordesktop',
-  states: async (dirs) => claudeStates(dirs, scanSessions().sessions, await liveSessionIds()),
+  states: async (dirs) => {
+    const [live, activity] = await Promise.all([liveSessionIds(), agentActivity()]);
+    return claudeStates(dirs, scanSessions().sessions, live, activity);
+  },
   open: (dir) => open(claudeUrlFor(dir), 'open Claude session'),
   openSession: (id) => open(`claude://claude.ai/epitaxy/${id}`, 'open Claude session'),
   openNew: (dir, brief) => open(newSessionUrl(dir, brief), 'new Claude session'),
@@ -63,6 +73,7 @@ export const claudeAssistant: Assistant = {
     scan: (withArchived = false) => scanSessions(undefined, withArchived),
     live: liveSessionIds,
     pending: (s) => pendingTool(s),
+    activity: agentActivity,
     transcriptsRoot: TRANSCRIPTS_DIR,
   },
 };
