@@ -11,6 +11,8 @@
 #   - any email address, except example ones
 # Files you mean to carry your name (a LICENSE line) go in the state folder's scrub-allow.txt, one path per line:
 # the word list isn't checked in them, the email and home-folder checks still are.
+# The repository's own address (owner/name from git's origin on GitHub) may appear anywhere: links, badges and the
+# installer need it. Only that exact pair is let through, never the owner's name on its own.
 # Exit 0 when nothing is found, 1 with every hit listed otherwise.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,6 +30,12 @@ files() {
   fi
 }
 
+# owner/name of this checkout's GitHub origin, if it has one
+SLUG="$(git -C "$DIR" remote get-url origin 2>/dev/null | sed -n -E 's#^(https://|git@|ssh://git@)github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\2#p' | sed 's#\.git$##')"
+export SLUG
+# a file's text with the repository's own address taken out, line numbers kept
+text() { if [ -n "$SLUG" ]; then perl -pe 's/\Q$ENV{SLUG}\E//gi' -- "$1"; else cat -- "$1"; fi; }
+
 LIST="$(mktemp)"; trap 'rm -f "$LIST" "$LIST.terms" "$LIST.home"' EXIT
 { [ -f "$TERMS" ] && grep -v '^\s*#' "$TERMS" | sed '/^\s*$/d'
   echo "$HOME"; whoami
@@ -43,7 +51,7 @@ while IFS= read -r -d '' f; do
   [ -f "$f" ] || continue
   # names and terms, as whole words (a path counts whole too); allowed files only get the home-folder check
   if allowed "$f"; then terms="$LIST.home"; else terms="$LIST.terms"; fi
-  if out="$(grep -I -n -i -w -F -f "$terms" -- "$f" 2>/dev/null)"; then
+  if out="$(grep -I -q . -- "$f" 2>/dev/null && text "$f" | grep -I -n -i -w -F -f "$terms" 2>/dev/null)"; then
     echo "$out" | sed "s#^#$f:#"; found=1
   fi
   # a term in a file's own path

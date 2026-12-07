@@ -1,0 +1,32 @@
+name: Bug report
+description: Something in Oberth doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Oberth version
+      description: "`oberth --version`, or the version at the foot of the dashboard's sidebar."
+      placeholder: "0.9.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS and Node.js versions
+      placeholder: "macOS 26.1, Node 22.20"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "The end of `~/Library/Logs/oberth/service.log`, or the project's output. Remove anything private first."
+      render: text

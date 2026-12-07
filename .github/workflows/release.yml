@@ -1,0 +1,43 @@
+name: Release
+
+# Pushing a tag such as v0.9.1 (made by scripts/release.sh) tests it and publishes a GitHub release whose notes
+# are that version's section of CHANGELOG.md. The installer then offers it.
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Check the tag matches package.json
+        run: |
+          VERSION="$(node -p 'require("./package.json").version')"
+          [ "v$VERSION" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, but package.json says $VERSION"; exit 1; }
+      - name: Install ripgrep (search)
+        run: brew install ripgrep
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: bash menubar/build.sh
+      - name: Release notes from CHANGELOG.md
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && (/^## \[/ || /^\[[^]]*\]: /) {exit} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "CHANGELOG.md has no section for $VERSION"; exit 1; }
+          cat >> notes.md <<NOTES
+
+          **Install or update:** \`curl -fsSL https://raw.githubusercontent.com/kganitis/oberth/main/scripts/get.sh | bash\`
+          NOTES
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "Oberth ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

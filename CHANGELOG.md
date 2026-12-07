@@ -1,0 +1,25 @@
+# Changelog
+
+Notable changes to Oberth. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org): before 1.0, a minor version (0.10) may change `config.json`, the CLI or the MCP tools, and a patch (0.9.1) only fixes.
+
+## [Unreleased]
+
+## [0.9.0] - 2026-12-07
+
+The first release.
+
+### Added
+
+- A one-line installer that installs the latest release, or updates to it, and asks for your projects folder the first time.
+- The `oberth` command on your PATH, with `oberth --version`.
+- Project discovery two levels deep for npm, pnpm, Yarn and Bun dev scripts, Hugo, `serve.py`, static sites, Electron and libraries, with `.oberth.json` for anything else.
+- Launch, stop and output for each dev server, with a stable address per project (`http://<name>.localhost:7700/`), pre-flight warnings before a launch fails, and a "Not responding" mark when a running server stops answering.
+- The previous run's log, kept through a relaunch.
+- An About per project (description, status, Next, Released) and a "Where was I?" card for paused work.
+- The Agenda: what waits for you, from Claude sessions, asks from agents, git, released projects and an optional backup log.
+- The Logbook, a weekly review, Ideas, and a search index over code, docs, Abouts and past sessions.
+- A menu bar app, a CLI and an MCP server, with a read-only mode for the MCP tools.
+- Support for Intel Macs and for Node.js from nodejs.org, Homebrew or nvm.
+
+[Unreleased]: https://github.com/kganitis/oberth/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/kganitis/oberth/releases/tag/v0.9.0

@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install ripgrep (search)
+        run: brew install ripgrep
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build the menu bar app
+        run: bash menubar/build.sh
+      - name: Check the shell scripts
+        run: for f in scripts/*.sh menubar/*.sh; do bash -n "$f"; done
