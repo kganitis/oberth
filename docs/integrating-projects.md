@@ -6,7 +6,7 @@ For agent sessions (Claude Code or any other) working in a project under one of 
 
 Every Claude Code session has Oberth's MCP server (`oberth`, registered by `scripts/install.sh`; other MCP clients can add it too, see `CUSTOMIZE.md`), whose tools match the commands below: `projects`, `project`, `check`, `set_about`, `set_settings`, `ask`, `asks`, `close_ask`, `idea`, `ideas`, `agenda`, `search`, `recap`, plus `launch`, `stop` and `output` to start a project's dev server, read its log and stop it. When the owner set Oberth's tools to read-only (`"mcp": "read-only"` in `config.json`, or a server started with `--read-only`), only the tools that read are there: say what should change to the owner instead. Use the tools when they are there; the command line does the same from any shell.
 
-`oberth` below means `node <oberth>/scripts/oberth.ts`, where `<oberth>` is the folder you cloned Oberth into (an alias in your shell profile saves typing). Both talk to the running service, take a project id or a path, and default to the current folder (for the tools, the session's folder).
+`oberth` below is the command the installer puts in `~/.local/bin`; without it, `node <oberth>/scripts/oberth.ts` is the same, where `<oberth>` is Oberth's folder (`~/.oberth` for the installer). Both talk to the running service, take a project id or a path, and default to the current folder (for the tools, the session's folder).
 
 - `oberth list`: every project with its kind, run state, and About status.
 - `oberth show`: what Oberth knows about this project: kind, the command it starts, live site, stack, About, and which of its name, live site and own-port setting come from `config.json` (`oberth settings`).

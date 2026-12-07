@@ -1,8 +1,8 @@
 # Making Oberth yours
 
-This guide is written for a coding agent working with a person who wants Oberth on their Mac. If you are the person, hand it to your agent: "Read CUSTOMIZE.md in this repository and set Oberth up for me, step by step."
+This guide is written for a coding agent working with a person who wants to change Oberth itself. If you are the person and only want Oberth running, the one-line installer in [docs/install.md](docs/install.md) is quicker, and `config.json` covers folders, editor, browser, ports and parts ([docs/configuration.md](docs/configuration.md)). For anything more, hand this to your agent in a clone: "Read CUSTOMIZE.md in this repository and set Oberth up for me, step by step."
 
-**Agent, read this first.** Oberth is not a product with settings screens (the dashboard edits only a project's name, live site and port, which `config.json` holds). It is a starting point that you adapt in code with your person's answers. Follow the steps in order. Until the install step, everything you write stays in this repository (tests also use the system's temporary folder): the setup is built and tried in a trial state folder, `.trial/` (ignored by git), on ports of its own, so nothing touches an Oberth that may already run. Ask before writing anywhere else, and before running `scripts/install.sh`. Never guess what your person wants where a step says to ask; when they have no opinion, take the default and say which. `AGENTS.md` maps the code; `docs/architecture.md` explains it. Everything below names the exact files to touch.
+**Agent, read this first.** Oberth has few settings screens (the dashboard edits only a project's name, live site and port, which `config.json` holds). What `config.json` doesn't cover, you adapt in code with your person's answers. Follow the steps in order. Until the install step, everything you write stays in this repository (tests also use the system's temporary folder): the setup is built and tried in a trial state folder, `.trial/` (ignored by git), on ports of its own, so nothing touches an Oberth that may already run. Ask before writing anywhere else, and before running `scripts/install.sh`. Never guess what your person wants where a step says to ask; when they have no opinion, take the default and say which. `AGENTS.md` maps the code; `docs/architecture.md` explains it. Everything below names the exact files to touch.
 
 ## 1. Decide whether it fits
 
@@ -236,7 +236,7 @@ Oberth stays accurate when the agents working in the projects keep it so. `docs/
 
 ## 9. Later: keeping up with upstream
 
-The person's copy is theirs, and upstream promises no compatibility. To bring in later changes, add this repository as a remote (`git remote add upstream <url>`), fetch, and merge or cherry-pick what they want, resolving conflicts in the files your recipes touched. Run the tests after.
+The person's copy is theirs. Upstream publishes releases with a [changelog](CHANGELOG.md) that says what changed and when `config.json`, the CLI or the MCP tools changed with it. To bring a release in, add this repository as a remote (`git remote add upstream https://github.com/kganitis/oberth.git`), fetch its tags, and merge the release's tag (`git merge v0.9.1`), resolving conflicts in the files your recipes touched. Run the tests, then `bash scripts/install.sh`.
 
 ## Deep changes
 

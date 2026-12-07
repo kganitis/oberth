@@ -10,6 +10,10 @@ Oberth runs on your Mac and can start processes in your project folders, so its 
 
 It assumes one trusted person on the Mac. Other local users and malware running as you are outside what it defends against.
 
+## Supported versions
+
+Fixes go into the latest release only. Before 1.0 that is the newest 0.x; update with the install command ([docs/install.md](docs/install.md#update)).
+
 ## Reporting a vulnerability
 
-Please report it privately through this repository's **Security** tab (Report a vulnerability) rather than in a public issue. Include what an attacker needs (a web page you visit, another local process) and what they get. As with the rest of the project, there is no guaranteed response time, but security reports are read first.
+Please report it privately through this repository's **Security** tab (Report a vulnerability) rather than in a public issue. Include what an attacker needs (a web page you visit, another local process) and what they get. There is no guaranteed response time, but security reports are read first, and a confirmed one gets a patch release and a line in the [changelog](CHANGELOG.md).
