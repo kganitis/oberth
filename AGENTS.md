@@ -14,7 +14,7 @@ Guidance for coding agents working in this repository. People start with `README
 - `scripts/get.sh` is the one-line installer people run with curl: it puts the latest release tag in `~/.oberth`, writes a first `config.json`, then runs `install.sh`. `docs/install.md` documents it.
 - `bash scripts/release.sh X.Y.Z` cuts a release: checks, moves CHANGELOG's Unreleased notes into the version, bumps `package.json`, commits and tags. Pushing the tag publishes the GitHub release (`.github/workflows/release.yml`).
 - After changes: under `service/`, restart with `launchctl kickstart -k gui/$UID/local.oberth`; in `dashboard/`, reload the page (files are served from disk); in `menubar/`, run `install.sh` (or `bash menubar/build.sh` to build only).
-- `oberth <command>` (or `node scripts/oberth.ts <command>`) is the CLI (`list`, `show`, `check`, `about`, `settings`, `ask`, `asks`, `done`, `idea`, `ideas`, `agenda`, `search`, `recap`, `launch`, `stop`, `output`, `--version`); `scripts/mcp.ts` is the same as MCP tools.
+- `oberth <command>` (or `node scripts/oberth.ts <command>`) is the CLI (`list`, `show`, `check`, `about`, `settings`, `ask`, `asks`, `done`, `idea`, `ideas`, `agenda`, `search`, `recap`, `launch`, `stop`, `output`, `doctor`, `report`, `--version`); `scripts/mcp.ts` is the same as MCP tools.
 - `bash scripts/scrub-check.sh [folder]` looks for personal details (a private word list in the state folder, the home path, git's name and email, email addresses) before anything is published.
 - Logs: `~/Library/Logs/oberth/service.log` and `<project id>.log`. State: `~/Library/Application Support/oberth/`.
 
@@ -27,6 +27,7 @@ Guidance for coding agents working in this repository. People start with `README
 | Running | `service/runner.ts`, `service/readiness.ts`, `service/ports.ts`, `service/conflicts.ts`, `service/preflight.ts`, `service/scripts.ts` |
 | HTTP | `service/server.ts` (API and pages), `service/auth.ts` (Host, Origin, token), `service/proxy.ts` (stable addresses) |
 | What it remembers | `service/about.ts`, `service/agenda.ts`, `service/activity.ts`, `service/logbook.ts`, `service/week.ts`, `service/review.ts`, `service/recall.ts` (search), `service/searchindex.ts` (its index), `service/ideas.ts`, `service/outside.ts`, `service/recap.ts` |
+| Checking itself | `service/doctor.ts` (`oberth doctor`, Settings' Health, the bug-report link) |
 | Outside itself | `service/effects.ts`, `service/editors.ts`, `service/assistant.ts`, `service/claudesessions.ts`, `service/pricing.ts` |
 | Facts and links | `service/facts.ts`, `service/live.ts`, `service/links.ts`, `service/gitinfo.ts`, `service/icons.ts` |
 | Pages | `dashboard/app.js` (projects, Where you left off, the Now column, drawer, launch control, Agenda, Sessions, Out in the world, Settings, notices, peek, What's new), `dashboard/sidebar.js` (the sidebar's footer, the shortcuts sheet, the go-to keys), `dashboard/ideas.js`, `dashboard/logbook.js`, `dashboard/sidebar.html` (every page's sidebar), `dashboard/style.css` |

@@ -72,6 +72,16 @@ bash scripts/install.sh
 
 ## When something doesn't work
 
+Start with:
+
+```bash
+oberth doctor
+```
+
+It checks the service and its launch agent, the Node it runs on, `config.json`, the menu bar app, the `oberth` command, the MCP registration, the Claude sources, the search index and the end of the service log, and gives a fix for each problem. It works while the service is down. The dashboard shows the same under Settings, in Health.
+
+If a fix doesn't help, `oberth report` (or Report a problem in Health) opens a GitHub issue filled in with that report and the end of the service log, with your home folder, user name and email addresses taken out. Nothing is sent until you read it and submit it.
+
 **The dashboard doesn't load.** Check that the service runs and read its log:
 
 ```bash
@@ -92,4 +102,4 @@ tail -50 ~/Library/Logs/oberth/service.log
 
 **No menu bar item.** Open `~/Applications/Oberth.app`. If it isn't there, the build failed: check `xcode-select -p`, then install again and read the output. The dashboard works without it.
 
-**The Claude features show nothing.** They read the Claude desktop app's private files, which an app update can change. The Agenda says when a source couldn't be read. Update to the latest Oberth; if that doesn't fix it, [open an issue](https://github.com/kganitis/oberth/issues/new/choose) with your Claude app version.
+**The Claude features show nothing.** They read the Claude desktop app's private files, which an app update can change. The Agenda says when a source couldn't be read. `oberth doctor` says which. Update to the latest Oberth; if that doesn't fix it, run `oberth report` and add your Claude app version.

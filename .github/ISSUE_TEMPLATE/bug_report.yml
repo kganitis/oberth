@@ -28,5 +28,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: "The end of `~/Library/Logs/oberth/service.log`, or the project's output. Remove anything private first."
+      description: "`oberth report` fills this in with what `oberth doctor` found and the end of the service log. Otherwise paste `oberth doctor`'s output, or the project's output. Remove anything private first."
       render: text

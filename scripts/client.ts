@@ -1,11 +1,12 @@
 // What the oberth CLI and the MCP server share: talking to the running service, finding a project from an id or a path,
 // and each operation, which returns text instead of printing it, so both can present the same answers.
 import { readFileSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { resolve } from 'node:path';
 import { stripAnsi } from '../service/ansi.ts';
 import { LAUNCHERS } from '../service/launchers.ts';
 import { config, excluded, projectId, REPO_DIR, rootLabel, rootOf, type Root } from '../service/config.ts';
+import { diagnose, formatReport, issueUrl, lastLines, realProbes, type DoctorReport } from '../service/doctor.ts';
 
 /** A failure to report as it is; code 2 means the project couldn't be found or the service is down, as in the CLI. */
 export class OberthError extends Error {
@@ -60,6 +61,32 @@ export interface Ctx {
   sleep?: (ms: number) => Promise<void>;
   /** where an idea or a note came from, as Ideas shows it */
   source?: 'cli' | 'mcp';
+}
+
+/** What doctor found: from the running service, or checked here when it is down (local). */
+export interface DoctorResult { report: DoctorReport; text: string; issueUrl?: string; local: boolean }
+
+/** The checks run here, without the service: what `oberth doctor` falls back to when the service doesn't answer. */
+export async function localDoctor(): Promise<DoctorResult> {
+  const pkg = (() => { try { return JSON.parse(readFileSync(`${REPO_DIR}/package.json`, 'utf8')); } catch { return {}; } })();
+  const report = await diagnose(realProbes({
+    version: pkg.version, repoDir: REPO_DIR, home: homedir(), label: LABEL, port: config.port, proxyPort: config.proxyPort,
+    logDir: config.logDir, stateDir: config.stateDir, configFile: config.file, configProblems: config.problems,
+  }));
+  const log = lastLines(`${config.logDir}/service.log`, 40);
+  return { report, text: formatReport(report), local: true, ...(pkg.bugs?.url ? { issueUrl: issueUrl(pkg.bugs.url, report, log, homedir(), userInfo().username) } : {}) };
+}
+
+/** Oberth checking itself; from the service when it answers, which also knows the assistant's sources and the proxy. */
+export async function doctor(ctx: Ctx, local: () => Promise<DoctorResult> = localDoctor): Promise<DoctorResult> {
+  try {
+    const r = await ctx.api.get('/api/doctor');
+    return { report: r.report, text: r.text, local: false, ...(r.issueUrl ? { issueUrl: r.issueUrl } : {}) };
+  } catch (e) {
+    // down, or a service older than this route: check from here
+    if (e instanceof OberthError && (e.status === undefined || e.status === 404)) return local();
+    throw e;
+  }
 }
 
 const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

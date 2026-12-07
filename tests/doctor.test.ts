@@ -1,0 +1,140 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { diagnose, doctorFailed, formatReport, issueUrl, ISSUE_URL_MAX, nodeOk, scrub, type DoctorReport, type Probes } from '../service/doctor.ts';
+import { doctor, OberthError, type Api, type DoctorResult } from '../scripts/client.ts';
+
+const HOME = '/Users/sam';
+
+/** Probes for a Mac where everything works; each test changes what it is about. */
+function probes(over: Partial<Probes> = {}): Probes {
+  const dir = mkdtempSync(join(tmpdir(), 'doctor-'));
+  const configFile = join(dir, 'config.json');
+  writeFileSync(configFile, '{}');
+  return {
+    version: '0.9.0', repoDir: `${HOME}/.oberth`, home: HOME, label: 'local.oberth', port: 7777, proxyPort: 7700,
+    logDir: dir, stateDir: dir, configFile, configProblems: [], nodeVersion: 'v22.20.0',
+    macos: async () => '26.1',
+    agent: async () => ({ plist: true, loaded: true, running: true, pid: 42, node: '/opt/homebrew/bin/node' }),
+    nodeVersionAt: async () => 'v22.20.0',
+    serviceUp: async () => true,
+    portHolder: async () => null,
+    tokenMode: () => 0o600,
+    app: async () => ({ installed: true, version: '0.9.0', running: true }),
+    cli: () => true,
+    mcp: async () => 'registered',
+    has: () => true,
+    logTail: () => ['started on http://127.0.0.1:7777/'],
+    ...over,
+  };
+}
+const check = (r: DoctorReport, id: string) => r.checks.find((c) => c.id === id);
+
+test('nodeOk takes 22.18 and newer', () => {
+  assert.ok(nodeOk('v22.18.0') && nodeOk('22.20.1') && nodeOk('v24.0.0'));
+  assert.ok(!nodeOk('v22.17.9') && !nodeOk('v20.11.0'));
+});
+
+test('a Mac where everything works passes every check', async () => {
+  const r = await diagnose(probes(), { proxyOn: true, proxyUp: true, health: { sessions: { ok: true, files: 3, parsed: 3, summaries: 1 }, search: { ok: true } } });
+  assert.ok(r.checks.every((c) => c.state === 'ok'), JSON.stringify(r.checks.filter((c) => c.state !== 'ok')));
+  assert.equal(r.dir, '~/.oberth');
+  assert.match(formatReport(r), /^Oberth 0\.9\.0, Node 22\.20\.0, macOS 26\.1, in ~\/\.oberth/);
+  assert.match(formatReport(r), /Everything Oberth needs works\.$/);
+  assert.ok(!doctorFailed(r));
+});
+
+test('a service that is down fails, naming whatever holds its port', async () => {
+  const held = await diagnose(probes({ serviceUp: async () => false, portHolder: async (p) => (p === 7777 ? 'python3' : null) }));
+  assert.equal(check(held, 'service')!.state, 'fail');
+  assert.match(check(held, 'service')!.detail, /held by python3/);
+  assert.match(check(held, 'service')!.fix!, /"port" in config\.json/);
+  assert.ok(doctorFailed(held));
+  // without the service, what only it can check is said to wait for it
+  assert.equal(check(held, 'sources')!.state, 'off');
+  const free = await diagnose(probes({ serviceUp: async () => false }));
+  assert.match(check(free, 'service')!.fix!, /launchctl kickstart -k gui\/\$UID\/local\.oberth/);
+  assert.match(formatReport(free), /1 problem\. If a fix doesn't help, oberth report/);
+});
+
+test('the launch agent: missing, not loaded, or starting a Node that is gone or too old', async () => {
+  assert.equal(check(await diagnose(probes({ agent: async () => ({ plist: false, loaded: false, running: false }) })), 'agent')!.state, 'fail');
+  assert.match(check(await diagnose(probes({ agent: async () => ({ plist: true, loaded: false, running: false }) })), 'agent')!.fix!, /launchctl bootstrap/);
+  const gone = await diagnose(probes({ nodeVersionAt: async () => null }));
+  assert.equal(check(gone, 'node')!.state, 'fail');
+  assert.match(check(gone, 'node')!.detail, /is gone/);
+  const old = await diagnose(probes({ nodeVersionAt: async () => 'v20.11.0' }));
+  assert.match(check(old, 'node')!.detail, /older than 22\.18\.0/);
+});
+
+test('the menu bar app, the command and the MCP registration only warn', async () => {
+  const r = await diagnose(probes({ app: async () => ({ installed: true, version: '0.8.0', running: true }), cli: () => false, mcp: async () => 'missing' }));
+  assert.match(check(r, 'app')!.detail, /version 0\.8\.0, but Oberth is 0\.9\.0/);
+  assert.equal(check(r, 'cli')!.state, 'warn');
+  assert.equal(check(r, 'mcp')!.state, 'warn');
+  assert.ok(!doctorFailed(r));
+  assert.equal(check(await diagnose(probes({ app: async () => ({ installed: true, version: '0.9.0', running: false }) })), 'app')!.fix, 'open ~/Applications/Oberth.app');
+  // no Claude Code is a choice, not a problem
+  assert.equal(check(await diagnose(probes({ mcp: async () => 'no-claude' })), 'mcp')!.state, 'off');
+});
+
+test('config problems, a token others can read, and a proxy whose port is taken', async () => {
+  const r = await diagnose(probes({ configProblems: ['unknown field "bogus" (ignored)'], tokenMode: () => 0o644, portHolder: async () => 'nginx' }), { proxyOn: true, proxyUp: false });
+  assert.equal(check(r, 'config')!.state, 'warn');
+  assert.match(check(r, 'token')!.fix!, /chmod 600/);
+  assert.match(check(r, 'proxy')!.detail, /held by nginx/);
+  // the proxy module off: not checked
+  assert.equal(check(await diagnose(probes(), { proxyOn: false }), 'proxy'), undefined);
+});
+
+test("unreadable Claude session files and a failing search index are warnings with a way forward", async () => {
+  const r = await diagnose(probes(), { health: { sessions: { ok: false, files: 40, parsed: 0, summaries: 0 }, activity: { ok: false }, search: { ok: false }, outside: { ok: false, error: 'gh: not logged in' } } });
+  assert.match(check(r, 'sessions')!.detail, /couldn't be read \(0 of 40\)/);
+  assert.match(check(r, 'sessions')!.fix!, /oberth report/);
+  assert.equal(check(r, 'activity')!.state, 'warn');
+  assert.equal(check(r, 'search')!.state, 'warn');
+  assert.match(check(r, 'outside')!.detail, /gh: not logged in/);
+});
+
+test('error lines at the end of the service log are counted, the latest quoted', async () => {
+  const r = await diagnose(probes({ logTail: () => ['started', 'Error: EADDRINUSE 7700', 'fine', 'TypeError: x is undefined'] }));
+  assert.equal(check(r, 'log')!.state, 'warn');
+  assert.match(check(r, 'log')!.detail, /^2 error lines in its last 4 lines; the latest: TypeError/);
+});
+
+test('scrub takes out the home path, the login name, emails and long hex strings', () => {
+  const s = scrub(`${HOME}/Dev/app failed for sam (Sam@example.org) token 0123456789abcdef0123456789abcdef`, HOME, 'sam');
+  assert.equal(s, '~/Dev/app failed for <user> (<email>) token <hex>');
+});
+
+test('issueUrl fills the bug form, scrubbed, and keeps the newest log lines when it must cut', async () => {
+  const r = await diagnose(probes());
+  const url = new URL(issueUrl('https://github.com/o/oberth/issues/', r, [`${HOME}/x broke`], HOME, 'sam'));
+  assert.equal(url.pathname, '/o/oberth/issues/new');
+  assert.equal(url.searchParams.get('template'), 'bug_report.yml');
+  assert.equal(url.searchParams.get('version'), '0.9.0');
+  assert.equal(url.searchParams.get('macos'), 'macOS 26.1, Node 22.20.0');
+  assert.match(url.searchParams.get('logs')!, /^oberth doctor:\nOberth 0\.9\.0/);
+  assert.match(url.searchParams.get('logs')!, /~\/x broke$/);
+  const long = issueUrl('https://github.com/o/oberth/issues', r, Array.from({ length: 400 }, (_, i) => `line ${i} ${'x'.repeat(60)}`), HOME, 'sam');
+  assert.ok(long.length <= ISSUE_URL_MAX, String(long.length));
+  assert.match(new URL(long).searchParams.get('logs')!, /line 399 x+$/);
+});
+
+test('oberth doctor asks the service, and checks from here when it is down or older than the route', async () => {
+  const report = await diagnose(probes());
+  const local = async (): Promise<DoctorResult> => ({ report, text: 'checked here', local: true });
+  const api = (fail?: OberthError): Api => ({
+    get: async () => { if (fail) throw fail; return { report, text: 'from the service', issueUrl: 'https://x/new' }; },
+    post: async () => ({}), text: async () => '',
+  });
+  const up = await doctor({ api: api(), cwd: '/' }, local);
+  assert.equal(up.text, 'from the service');
+  assert.equal(up.issueUrl, 'https://x/new');
+  assert.equal(up.local, false);
+  assert.equal((await doctor({ api: api(new OberthError("Oberth service isn't running")), cwd: '/' }, local)).text, 'checked here');
+  assert.equal((await doctor({ api: api(new OberthError('/api/doctor: not found', 2, 404)), cwd: '/' }, local)).text, 'checked here');
+  await assert.rejects(doctor({ api: api(new OberthError('/api/doctor: forbidden', 2, 403)), cwd: '/' }, local), /forbidden/);
+});

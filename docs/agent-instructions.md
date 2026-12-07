@@ -18,7 +18,7 @@ Every project in this folder is listed in Oberth, my local project console (`<ob
 - **Looking for earlier work**: `search` (or `oberth search "some words"`) finds words in any order across every project's code, docs and Abouts, and in past sessions. Try it when something may already have been solved elsewhere.
 - **Writing into the project**: a `.oberth.json` is fine when integration needs it, but tell me, and in a repo that is or may become public keep it out of git via `.git/info/exclude`.
 - **Oberth's own code** changes only in a session in `<oberth>`. If a stack needs support there, propose such a session with a short brief instead of editing it from here.
-- If `oberth` says the service isn't running, say so; don't work around it.
+- If `oberth` says the service isn't running, or Oberth misbehaves, run `doctor` (or `oberth doctor`) and tell me what it reports; don't work around it.
 ```
 
 If you left folders out of Oberth with `exclude` in `config.json`, say so here too ("`private-thing` is left out of Oberth on purpose; never add it or mention it there"), so an agent working near them doesn't add them back with a `.oberth.json`. The MCP server already tells sessions that use it.

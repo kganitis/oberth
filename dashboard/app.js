@@ -1210,13 +1210,15 @@ document.addEventListener('click', async (e) => {
   }
   closeStatusMenu();
   if (!e.target.closest('#lmenu')) closeLaterMenu();
-  const extra = e.target.closest('[data-idle],[data-ref],[data-askfail],[data-config],[data-released],[data-firstrun]');
+  const extra = e.target.closest('[data-idle],[data-ref],[data-askfail],[data-config],[data-released],[data-firstrun],[data-doctor]');
   if (extra) {
     const d = extra.dataset;
     if (d.idle) return idleAct(extra.closest('[data-id]').dataset.id, d.idle);
     if (d.ref) return post(`/api/projects/${enc(selected)}/open-ref`, { ref: d.ref });
     if (d.askfail) return askFailure(d.askfail);
     if (d.config) return post('/api/config/reveal');
+    if (d.doctor === 'again') return loadDoctor();
+    if (d.doctor === 'report' && doctor?.issueUrl) return void window.open(doctor.issueUrl, '_blank', 'noopener');
     if (d.released) return changeAbout(d.released, { released: true });
     if (d.firstrun === 'hide') { store.set('firstrun-hidden', '1'); return render(); }
     if (d.firstrun === 'palette') return openPalette();
@@ -1710,6 +1712,26 @@ function worldHtml() {
     return `<article class="wcard${p.about?.released ? '' : ' quiet'}" data-id="${esc(p.id)}">${pic(p, 'lg')}<div><h3>${esc(p.name)}<span class="where">${p.about?.released ? `Released${p.about.releasedWhere ? `: ${esc(p.about.releasedWhere)}` : ''}` : 'Deployed, not marked Released'}</span></h3><dl class="wfacts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${checked ? `<div class="note">Checked ${ago(checked)}</div>` : ''}</div></article>`;
   }).join('')}</div>`;
 }
+// Oberth checking itself (/api/doctor), for the Settings page's Health; checked when the page opens, then on request
+let doctor = null, doctorLoading = false;
+async function loadDoctor() {
+  if (doctorLoading) return;
+  doctorLoading = true; pageHtml = ''; renderPageView();
+  try { const r = await fetch('/api/doctor', { headers: auth }); doctor = r.ok ? { at: Date.now(), ...(await r.json()) } : { at: Date.now(), error: `HTTP ${r.status}` }; } catch (e) { doctor = { at: Date.now(), error: String(e.message ?? e) }; }
+  doctorLoading = false; pageHtml = ''; renderPageView();
+}
+const HSTATE = { ok: ['on', 'Works'], warn: ['', 'Check'], fail: ['bad', 'Failing'], off: ['', 'Off'] };
+function healthHtml() {
+  if (!doctor && !doctorLoading) loadDoctor();
+  const acts = `<span class="hacts"><button class="btn quiet" data-doctor="again"${doctorLoading ? ' disabled' : ''}>Check again</button>${doctor?.issueUrl ? '<button class="btn" data-doctor="report">Report a problem</button>' : ''}</span>`;
+  if (!doctor) return `<section class="sset"><h2>Health${acts}</h2><p class="calm">Checking Oberth…</p></section>`;
+  if (doctor.error) return `<section class="sset"><h2>Health${acts}</h2><p class="calm">Couldn't check: ${esc(doctor.error)}. In a terminal, <code>oberth doctor</code> checks from outside the service.</p></section>`;
+  const cs = doctor.report.checks;
+  const bad = cs.filter((c) => c.state === 'fail').length, warn = cs.filter((c) => c.state === 'warn').length;
+  const sum = bad || warn ? `${capital([bad && `${say(bad)} ${bad === 1 ? 'check fails' : 'checks fail'}`, warn && `${say(warn)} ${warn === 1 ? 'needs' : 'need'} a look`].filter(Boolean).join(', and '))}. If a fix doesn't help, Report a problem opens a GitHub issue filled in from this, for you to read and submit.` : 'Everything Oberth needs works.';
+  const rows = cs.map((c) => { const [cls, word] = HSTATE[c.state]; return [esc(c.label), `<span class="hs ${cls}">${word}</span> ${esc(c.detail)}${c.fix && c.state !== 'ok' ? `<div class="note">${esc(c.fix)}</div>` : ''}`]; });
+  return `<section class="sset"><h2>Health${acts}</h2><p class="calm">${sum} Checked ${timeHtml(doctor.at)}.</p><dl class="skv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>`;
+}
 function settingsHtml() {
   const c = SETUP;
   const on = (m) => c.modules?.[m] !== false;
@@ -1719,6 +1741,7 @@ function settingsHtml() {
     <section class="sset"><h2>Projects</h2>${kv([['Project folders', (c.roots ?? []).map((r) => `<code>${esc(r.path)}</code> <span class="note">labelled ${esc(r.label)}</span>`).join('<br>') || '<span class="note">None</span>'], ['Left out on purpose', c.excluded ? `${capital(say(c.excluded))} folder${c.excluded === 1 ? '' : 's'} <span class="note">(named in config.json)</span>` : 'None'], ['Found', `${capital(say(projects.length))} project${projects.length === 1 ? '' : 's'}${(() => { const h = projects.filter((p) => p.hidden).length; return h ? `, ${say(h)} of them hidden` : ', none hidden'; })()}`]])}</section>
     <section class="sset"><h2>Opens with</h2>${kv([['Editor', esc(c.editor?.label ?? 'VS Code')], ['Browser', esc(c.browser ?? 'Safari')], ['Assistant', AI ? `${esc(AI.label)} <span class="note">sessions, asks and recaps</span>` : '<span class="note">None</span>']])}</section>
     <section class="sset"><h2>Modules</h2><p class="calm">Each one can be off; what it shows then hides.</p><div class="mods">${MODS.map(([k, n, d]) => `<div><span class="mstate ${on(k) ? 'on' : ''}">${on(k) ? 'On' : 'Off'}</span><b>${n}</b><span class="note">${esc(d)}</span></div>`).join('')}</div></section>
+    ${healthHtml()}
     <section class="sset"><h2>Service</h2>${kv([['Dashboard', `<code>127.0.0.1:${c.port}</code>`], ['Stable addresses', `<code>:${c.proxyPort}</code>`], ['Agent tools', c.mcp === 'read-only' ? 'Read-only <span class="note">sessions can read Oberth but not change it; applies to sessions started after a change</span>' : 'Full <span class="note">sessions can launch, stop and write Abouts, asks and ideas</span>'], ...(c.version ? [['Version', esc(c.version)]] : [])])}</section>`;
 }
 

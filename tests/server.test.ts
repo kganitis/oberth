@@ -2,7 +2,7 @@ import { test, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeTree } from './fixtures/tree.ts';
 import { createApp, type AppDeps } from '../service/server.ts';
@@ -68,6 +68,9 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
     ...(opts.ui ? { ui: opts.ui } : {}),
     assistant: opts.noAssistant ? { id: 'none', label: '' } : { id: 'claude', label: 'Claude', open: () => {}, openSession: () => {}, openNew: () => {}, states: async (dirs) => new Map([[dirs[0], { sessionId: 'local_1', title: 'work', at: 1, working: true, others: 0 }]]) },
     backupLog: '/logs/backup.log',
+    doctor: async (facts) => ({ version: '9.9.9', node: 'v22.20.0', macos: '26.1', dir: '~/oberth', checks: [{ id: 'proxy', label: 'Stable addresses', state: facts.proxyUp ? 'ok' : 'warn', detail: `health ${facts.health ? 'given' : 'missing'}` }] }),
+    issues: 'https://github.com/example/oberth/issues',
+    serviceLog: () => [`error in ${homedir()}/Dev/app`],
     recall: new Recall({ projects: () => [{ id: 'app', name: 'App', dir }], sessions: () => [], about: () => ({ app: { notes: 'Left at the zebra.' } }), transcriptsRoot: stateDir }),
     agenda: new Agenda({
       stateDir, roots: ['/nowhere'], fastMs: 0, gitMs: 0,
@@ -1058,4 +1061,16 @@ test('ask-failure refuses a project that has not failed', async () => {
   const s = setup();
   assert.equal((await s.post('/api/projects/app/ask-failure')).status, 409);
   assert.equal((await s.call('GET', '/api/projects/app/failure-brief', { 'X-Oberth-Token': TOKEN })).status, 409);
+});
+
+test('/api/doctor needs the token, and gives the report, its text and a scrubbed bug-report link', async () => {
+  const s = setup();
+  assert.equal((await s.call('GET', '/api/doctor')).status, 403);
+  const r = JSON.parse((await s.call('GET', '/api/doctor', { 'X-Oberth-Token': TOKEN })).body);
+  assert.equal(r.report.checks[0].detail, 'health given'); // the Agenda's health reached the checks
+  assert.match(r.text, /Stable addresses/);
+  assert.ok(r.issueUrl.startsWith('https://github.com/example/oberth/issues/new?template=bug_report.yml&version=9.9.9'));
+  const logs = new URL(r.issueUrl).searchParams.get('logs')!;
+  assert.match(logs, /error in ~\/Dev\/app/);
+  assert.ok(!logs.includes(homedir()));
 });

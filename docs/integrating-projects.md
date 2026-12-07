@@ -23,6 +23,7 @@ Every Claude Code session has Oberth's MCP server (`oberth`, registered by `scri
 - `oberth launch [--open]`: starts the dev server the way the dashboard does and waits until it serves a page (up to 3 minutes), then gives its URL, or why it failed with the end of its log. The browser opens only with `--open`.
 - `oberth output [--lines N] [--previous]` (`oberth log` still works): the dev server's state, the errors Oberth counted since launch, and the end of its output. `--previous` reads the run before this launch instead, which Oberth keeps (its last 2 MB) so a crash's output survives the relaunch.
 - `oberth stop`: stops a dev server Oberth started. One started outside Oberth is left alone.
+- `oberth doctor`: when Oberth itself misbehaves, checks the service, its launch agent and Node, `config.json`, the menu bar app, the MCP registration, the Claude sources and the service log, each with a fix. It works while the service is down; exit code 1 means something fails. `oberth report` opens a GitHub bug report filled in from it, for the owner to read and submit.
 
 ## What Oberth finds by itself
 

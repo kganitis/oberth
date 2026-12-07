@@ -126,7 +126,7 @@ test('every tool has a name, a description and an object schema whose required f
   const handle = createMcp(devTree().ctx(fakeApi({})), '1', () => {});
   const { result }: any = await handle(rpc(1, 'tools/list'));
   const names = result.tools.map((t: any) => t.name);
-  assert.deepEqual(names.sort(), ['agenda', 'ask', 'asks', 'check', 'close_ask', 'idea', 'ideas', 'launch', 'output', 'project', 'projects', 'recap', 'search', 'set_about', 'set_settings', 'stop']);
+  assert.deepEqual(names.sort(), ['agenda', 'ask', 'asks', 'check', 'close_ask', 'doctor', 'idea', 'ideas', 'launch', 'output', 'project', 'projects', 'recap', 'search', 'set_about', 'set_settings', 'stop']);
   for (const t of result.tools) {
     assert.ok(t.description.length > 20, t.name);
     assert.equal(t.inputSchema.type, 'object');
@@ -276,7 +276,7 @@ test('read-only leaves out every tool that changes something, refuses them by na
 
   const handle = createMcp(ctx(api), '1', () => {}, { readOnly: true });
   const { result }: any = await handle(rpc(2, 'tools/list'));
-  assert.deepEqual(result.tools.map((t: any) => t.name).sort(), ['agenda', 'asks', 'ideas', 'output', 'project', 'projects', 'recap', 'search']);
+  assert.deepEqual(result.tools.map((t: any) => t.name).sort(), ['agenda', 'asks', 'doctor', 'ideas', 'output', 'project', 'projects', 'recap', 'search']);
   assert.ok(result.tools.every((t: any) => t.annotations.readOnlyHint));
   for (const [i, name] of WRITE_TOOL_NAMES.entries()) {
     const r: any = await handle(rpc(10 + i, 'tools/call', { name, arguments: { project: 'app', text: 'x', title: 'x', next: 'x' } }));

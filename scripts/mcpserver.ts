@@ -25,7 +25,8 @@ A project argument is an id from the projects tool or a folder path; left out, i
 
 - Before solving something that may have been solved in another project, try search.
 - Picking up a paused project: recap says where it was left.
-- output reads a dev server's log, and the run before it; project shows what Oberth knows about one project.${left}`;
+- output reads a dev server's log, and the run before it; project shows what Oberth knows about one project.
+- When Oberth itself misbehaves (a tool says the service isn't running, something it should know is missing), run doctor and tell the owner what it reports.${left}`;
   }
   return `Oberth is the Dev Project Console on the owner's Mac: it lists every project in ${roots}, starts and stops their dev servers, and keeps what the owner wrote about each one (its About), what is waiting for them (the Agenda), their notebook of ideas (Ideas), and a searchable history of code, docs, Abouts, ideas and past assistant sessions.
 
@@ -37,6 +38,7 @@ A project argument is an id from the projects tool or a folder path; left out, i
 - A new project, or a change to how one runs (dev command, port, stack, deploy target): run check and fix what it reports.
 - Keep the About current when a project's purpose, status or state changes in a way the owner would want to see at a glance, with set_about, and mention it in your reply. Set released only when the owner says it is out. Its next says what the owner planned, what is waiting on them and why it is paused. Before you finish a piece of work, read it: if a step it names is now done, the next step changed, or something new waits on the owner, update it in the same turn. Don't add history; git and recap have that. Keep it quick to read: a one-line description, and a next of one to three short sentences, with no file names, hashes or reasoning.
 - A project's display name, its live URL, or opening it on its own port (a login redirect pinned to one port): set_settings, which keeps them in Oberth's config.json, as the dashboard's drawer does. Prefer it to editing config.json or writing a .oberth.json into the project.
+- When Oberth itself misbehaves (a tool says the service isn't running, something it should know is missing), run doctor and tell the owner what it reports; don't work around it.
 - Use ask only when work can't continue without the owner and the need will outlive this conversation; a question for the chat stays in the chat. Close it with close_ask once it stops applying.
 - When the owner says something is an idea for later ("that's one for later", "put it in Ideas", "idea for my-app: …"), file it with idea: with project for this or another existing project, without one for something that would be a project of its own. Only on the owner's words, never on your own initiative. Before filing, ideas or search can tell whether it is there already. Starting an idea is the owner's, in the dashboard.${exclude.length ? `
 - These folders are left out of Oberth on purpose: never add them or mention them there: ${exclude.join(', ')}.` : ''}`;
@@ -95,6 +97,12 @@ export function tools(ctx: ops.Ctx): Tool[] {
       description: 'Everything waiting for the owner across all projects: Needs you (asks, unanswered questions in live sessions, failed backups), Worth a look, and what the owner put off with Later.',
       inputSchema: { type: 'object', properties: {} },
       run: () => ops.agenda(ctx),
+    },
+    {
+      name: 'doctor', title: 'Check Oberth itself', annotations: READ,
+      description: "Checks Oberth itself when it misbehaves: the service and its launch agent, its Node, config.json, the menu bar app, the oberth command, this MCP registration, the Claude sources it reads, the search index and the service log, each with a fix. Works while the service is down. Tell the owner what fails; `oberth report` opens a bug report from it.",
+      inputSchema: { type: 'object', properties: {} },
+      run: async () => (await ops.doctor(ctx)).text,
     },
     {
       name: 'launch', title: 'Launch a dev server', annotations: { ...WRITE, idempotentHint: true },

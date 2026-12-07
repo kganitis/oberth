@@ -34,9 +34,12 @@ import { SearchIndex, sqliteAvailable } from './searchindex.ts';
 import { Runner } from './runner.ts';
 import { ScriptRunner } from './scripts.ts';
 import { createApp } from './server.ts';
+import { diagnose, lastLines as serviceLogTail, realProbes } from './doctor.ts';
+import { homedir } from 'node:os';
 
 /** Oberth's own version, from its package.json, for the sidebar; undefined if it can't be read. */
-const ownVersion = (): string | undefined => { try { return JSON.parse(readFileSync(join(REPO_DIR, 'package.json'), 'utf8')).version; } catch { return undefined; } };
+const ownPackage = (): { version?: string; bugs?: { url?: string } } => { try { return JSON.parse(readFileSync(join(REPO_DIR, 'package.json'), 'utf8')); } catch { return {}; } };
+const ownVersion = (): string | undefined => ownPackage().version;
 import { createProxy } from './proxy.ts';
 
 const root = REPO_DIR;
@@ -165,6 +168,12 @@ app = createApp({
   ...(on.backup ? { backupStatus: () => readBackupStatus(config.backup.log) } : {}),
   version: ownVersion(),
   configFile: config.file,
+  doctor: (facts) => diagnose(realProbes({
+    version: ownVersion(), repoDir: REPO_DIR, home: homedir(), label: process.env.OBERTH_LABEL ?? 'local.oberth', port: config.port, proxyPort: config.proxyPort,
+    logDir: config.logDir, stateDir: config.stateDir, configFile: config.file, configProblems: ui.problems, pathEnv, inService: true,
+  }), facts),
+  ...(ownPackage().bugs?.url ? { issues: ownPackage().bugs!.url } : {}),
+  serviceLog: (n) => serviceLogTail(join(config.logDir, 'service.log'), n),
   live: new LiveChecker(),
   ...(on.recall ? {
     recall: new Recall({

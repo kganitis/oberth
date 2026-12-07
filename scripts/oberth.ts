@@ -17,17 +17,21 @@
 //   oberth launch [id|path] [--open]
 //   oberth stop   [id|path]
 //   oberth output [id|path] [--lines N] [--previous]   (log is an older name for it)
+//   oberth doctor                checks Oberth itself: the service, Node, config.json, the menu bar app, the Claude sources
+//   oberth report [--print]      opens a GitHub bug report filled in from doctor, for you to read and submit
 // A path (or no argument: the current folder) is resolved to the project that contains it.
 //   oberth --version
 // Claude sessions get the same as tools from the MCP server, scripts/mcp.ts.
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { doctorFailed } from '../service/doctor.ts';
 import * as ops from './client.ts';
 
 const ctx: ops.Ctx = { api: ops.httpApi(), cwd: process.cwd(), sessionId: process.env.CLAUDE_CODE_HOST_SESSION_ID, source: 'cli' };
 
 function fail(msg: string, code = 2): never { console.error(msg); process.exit(code); }
 
-const BOOLEAN = ['not-released', 'open', 'here', 'open-port', 'no-open-port', 'previous'];
+const BOOLEAN = ['not-released', 'open', 'here', 'open-port', 'no-open-port', 'previous', 'print'];
 function flags(args: string[], allowed: string[]): { pos: string[]; opts: Record<string, string | true> } {
   const pos: string[] = [];
   const opts: Record<string, string | true> = {};
@@ -105,6 +109,20 @@ async function run(cmd: string | undefined, rest: string[]): Promise<string | un
     case 'log': { // log: its name until 2026-11-13, kept so old habits and notes still work
       const { pos, opts } = flags(rest, ['lines', 'previous']);
       return ops.output(ctx, pos[0], opts.lines ? Number(opts.lines) : undefined, opts.previous === true);
+    }
+    case 'doctor': {
+      const r = await ops.doctor(ctx);
+      console.log(r.local ? `${r.text}\n\n(The service didn't answer, so this was checked from here.)` : r.text);
+      if (doctorFailed(r.report)) process.exit(1);
+      return;
+    }
+    case 'report': {
+      const { opts } = flags(rest, ['print']);
+      const r = await ops.doctor(ctx);
+      if (!r.issueUrl) fail("This copy of Oberth has no address for bug reports (package.json's bugs.url).");
+      if (opts.print) return r.issueUrl;
+      await new Promise<void>((done) => execFile('open', [r.issueUrl!], () => done()));
+      return `Opened a bug report on GitHub, filled in with what oberth doctor found and the end of the service log, with your home folder, user name and emails taken out. Read it, say what happened, and submit it. Nothing was sent.\n${r.issueUrl}`;
     }
     case '--version': case 'version':
       return `oberth ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}`;

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { guard, hostOk } from './auth.ts';
@@ -29,6 +29,7 @@ import { addressOf, hostTable, PROXY_PORT, type Target } from './proxy.ts';
 import { preflight, readFacts, type Finding } from './preflight.ts';
 import { groupRss, groupsRss } from './procinfo.ts';
 import { stripAnsi } from './ansi.ts';
+import { formatReport, issueUrl, type DoctorReport, type ServiceFacts } from './doctor.ts';
 import { qrSvg } from './qr.ts';
 import { RECALL_KINDS, type Recall, type RecallKind } from './recall.ts';
 import { lastChange, recency, recencyOf } from './recent.ts';
@@ -95,6 +96,11 @@ export interface AppDeps {
   proxyPort?: number;
   /** released work seen from outside (outside.ts): facts for the Overview tab, and which stored links may open */
   outside?: { facts(id: string): unknown; openable(url: string): boolean };
+  /** Oberth checking itself (doctor.ts), with what only this service knows; absent means the route answers 404 */
+  doctor?: (facts: ServiceFacts) => Promise<DoctorReport>;
+  /** where bug reports go (package.json's bugs.url), and the service log's end for them */
+  issues?: string;
+  serviceLog?: (lines: number) => string[];
 }
 
 /** The last bytes of a file (a failed server's log), '' when missing. */
@@ -630,6 +636,15 @@ export function createApp(deps: AppDeps) {
         const at = start === null ? lastWeekStart(Date.now()) : parseDay(start);
         if (at === undefined) throw new HttpError(400, 'not a date');
         return json(res, await reviewFor(at));
+      }
+      // Oberth checking itself, and a bug report filled from it; token: the log's end can name projects and paths
+      if (path === '/api/doctor') {
+        if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden');
+        if (!deps.doctor) throw new HttpError(404, 'not found');
+        const health = deps.agenda ? await agenda().view(agendaProjects()).then((v) => v.health, () => undefined) : undefined;
+        const report = await deps.doctor({ ...(health ? { health } : {}), proxyOn: on('proxy'), proxyUp: deps.proxyUp?.() ?? false });
+        const log = deps.serviceLog?.(40) ?? [];
+        return json(res, { report, text: formatReport(report), ...(deps.issues ? { issueUrl: issueUrl(deps.issues, report, log, homedir(), userInfo().username) } : {}) });
       }
       if (path === '/api/agenda') {
         if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden');

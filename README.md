@@ -64,7 +64,7 @@ Settings live in one file, `~/Library/Application Support/oberth/config.json`: m
 
 ## Status and support
 
-Oberth is at 0.9: used every day, but `config.json`, the CLI and the MCP tools may still change in a minor version, and the changelog says when they do. Issues and pull requests are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)) and answered on a best-effort basis; security reports go through [SECURITY.md](SECURITY.md).
+Oberth is at 0.9: used every day, but `config.json`, the CLI and the MCP tools may still change in a minor version, and the changelog says when they do. When something doesn't work, `oberth doctor` says what and how to fix it, and `oberth report` opens a bug report filled in from it. Issues and pull requests are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)) and answered on a best-effort basis; security reports go through [SECURITY.md](SECURITY.md).
 
 The Claude integration reads the Claude desktop app's private files, which an app update can change. When that happens, those features show nothing until a patch release fixes the reader, and the rest keeps working.
 
