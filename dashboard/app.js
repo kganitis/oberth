@@ -978,7 +978,7 @@ async function drawAbout(p) {
     </div>
     <div class="sec"><h4>Recent work${g ? `<span class="aside">on ${esc(g.branch)}</span>` : ''}</h4>${commits.length ? commits.map((c) => `<div class="commit${c.unpushed ? ' up' : ''}"><code>${esc(c.hash)}</code><span class="t" title="${esc(c.subject)}">${esc(c.subject)}</span><span class="w">${c.unpushed ? 'Not pushed' : timeHtml(c.time, true)}</span></div>`).join('') : `<p class="note">${g ? 'No commits yet.' : 'Not a git repository.'}</p>`}</div>
     <div class="sec"><h4>Ideas</h4>
-      ${pideas.length ? `<div class="pideas">${pideas.map((i) => `<button data-ishow="${esc(i.id)}"><span class="ibulb">${typeof BULB === 'string' ? BULB : ''}</span><span>${esc(i.title)}</span><span class="note">${esc(ago(i.updatedAt))}</span></button>`).join('')}</div>` : ''}
+      ${pideas.length ? `<div class="pideas">${pideas.map((i) => `<div class="pidea"><button data-ishow="${esc(i.id)}"><span class="ibulb">${typeof BULB === 'string' ? BULB : ''}</span><span>${esc(i.title)}</span><span class="note">${esc(ago(i.updatedAt))}</span></button><button class="pdrop" data-idrop="${esc(i.id)}" title="Drop this idea (you can restore it from Ideas)" aria-label="Drop ${esc(i.title)}">Drop</button></div>`).join('')}</div>` : ''}
       <form class="iadd" data-iproject="${esc(p.id)}" autocomplete="off"><input maxlength="120" placeholder="Add an idea for ${esc(p.name)}…" aria-label="New idea for ${esc(p.name)}"><button class="btn">Add</button></form>
     </div>
     ${o ? outsideCard(o) : ''}

@@ -226,7 +226,7 @@ async function ideaAct(act, el) {
   }
 }
 
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   const st = e.target.closest('[data-istatus]');
   if (st) {
     for (const b of document.querySelectorAll('[data-istatus]')) b.classList.toggle('on', b === st);
@@ -244,6 +244,16 @@ document.addEventListener('click', (e) => {
   }
   const il = e.target.closest('[data-ishow]');
   if (il) showIdea(il.dataset.ishow);
+  // Drop in a project's Overview tab, with Undo
+  const dr = e.target.closest('[data-idrop]');
+  if (dr) {
+    const id = dr.dataset.idrop;
+    const title = dr.closest('.pidea')?.querySelector('[data-ishow] span:nth-child(2)')?.textContent ?? 'the idea';
+    const back = () => { aboutHtml = ''; tick(true); };
+    const r = await iact(`/api/ideas/${enc(id)}/drop`);
+    back();
+    if (!r.error) toast(`Dropped <b>${esc(title)}</b>.`, { undo: async () => { await iact(`/api/ideas/${enc(id)}/restore`); back(); } });
+  }
 });
 
 document.addEventListener('change', async (e) => {

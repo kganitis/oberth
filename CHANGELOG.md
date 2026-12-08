@@ -4,6 +4,10 @@ Notable changes to Oberth. The format follows [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Added
+
+- Drop an idea from a project's Overview tab, with Undo. Dropped ideas can still be restored from Ideas.
+
 ### Changed
 
 - The sidebar's footer shows the dev servers' memory as a readout ("Memory 155 MB"). Clicking it lists each running server with its port, process group, processes, CPU, memory and uptime; a project's name there opens it.
