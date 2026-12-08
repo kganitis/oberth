@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo/oberth-emblem.svg" alt="" width="130" hspace="24"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/oberth-lockup-on-dark.svg"><img src="docs/logo/oberth-lockup.svg" alt="Oberth, Dev Project Console" width="360"></picture></p>
+<p align="center"><img src="docs/logo/oberth-emblem.svg" alt="" width="130" hspace="24"><img src="docs/logo/oberth-lockup.svg#gh-light-mode-only" alt="Oberth, Dev Project Console" width="360"><img src="docs/logo/oberth-lockup-on-dark.svg#gh-dark-mode-only" alt="Oberth, Dev Project Console" width="360"></p>
 
 <p align="center"><b>A local console for every project on your Mac.</b><br>
 Start and stop dev servers, see what is running and what is waiting for you, and pick work back up where you left it.</p>
