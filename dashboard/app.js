@@ -1522,13 +1522,17 @@ function updateLaunchToast() {
 // ---------- the tab's icon: the logo's dot in Oberth's state ----------
 
 let favState = '';
+// the mark in the text colour of the theme, as logo.svg has it
+const darkScheme = matchMedia('(prefers-color-scheme: dark)');
+darkScheme.addEventListener('change', () => { favState = ''; setFavicon(); });
 function setFavicon() {
   const st = agenda.needs.length ? 'needs' : projects.some((p) => statusOf(p) === 'failed' && !p.hidden) ? 'failed' : projects.some((p) => statusOf(p) === 'running') ? 'live' : 'calm';
-  if (st === favState) return;
-  favState = st;
+  const key = `${st}:${darkScheme.matches ? 'dark' : 'light'}`;
+  if (key === favState) return;
+  favState = key;
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d');
-  g.fillStyle = '#8e8e96'; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.arc(38, 38, 17, 0, Math.PI * 2, true); g.fill('evenodd');
+  g.fillStyle = darkScheme.matches ? '#ececee' : '#16171a'; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.arc(38, 38, 17, 0, Math.PI * 2, true); g.fill('evenodd');
   g.fillStyle = { needs: '#f0791a', failed: '#e5483b', live: '#2fb344', calm: '#2fb344' }[st];
   g.beginPath(); g.arc(41.3, 41.3, st === 'calm' ? 7 : 12, 0, Math.PI * 2); g.fill();
   const link = document.querySelector('link[rel="icon"]');

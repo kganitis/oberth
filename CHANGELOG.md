@@ -11,6 +11,7 @@ Notable changes to Oberth. The format follows [Keep a Changelog](https://keepach
 
 ### Changed
 
+- The small Oberth mark (the tab icon, the folded sidebar, Oberth's ideas) is drawn in the text colour of the theme, near-black in light and near-white in dark, instead of one mid grey that was faint in both.
 - The sidebar's footer shows the dev servers' memory as a readout ("Memory 155 MB"). Clicking it lists each running server with its port, process group, processes, CPU, memory and uptime; a project's name there opens it.
 
 ## [0.10.0] - 2026-12-07
