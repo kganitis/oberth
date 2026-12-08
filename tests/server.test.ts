@@ -59,7 +59,7 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
     dashboardDir: opts.dashboardDir ?? makeTree({ 'index.html': '<html><head><title>x</title></head><body></body></html>', 'app.js': '', 'logbook.html': '<html><head><title>l</title></head><body>logbook page</body></html>', 'logbook.js': '', 'style.css': '', 'logo.svg': '<svg/>', 'emblem.svg': '<svg/>', 'about.html': '<html>about page</html>' }),
     listeners: async () => opts.listeners?.(dir) ?? [],
     effects: { openUrl: (u) => opened.push(u), openAssistant: (d) => claude.push(d), openSession: (id) => claude.push(`session ${id}`), openBackground: (id, cwd) => claude.push(`attach ${id} in ${cwd}`), openNewSession: (d, q) => claude.push(`new ${d} :: ${q}`), openInEditor: (d) => editor.push(`code ${d}`), openFile: (f, l) => editor.push(`file ${f}:${l}`), revealInFinder: (d) => editor.push(`finder ${d}`), revealFile: (f) => editor.push(`reveal ${f}`), lanIp: () => '192.168.1.24' },
-    pathEnv: opts.pathEnv ?? process.env.PATH!, freePort: async () => 0, keepWeb: async (m) => m, groupRss: async () => 5_000_000, groupsRss: async (g) => g.length * 1_000_000,
+    pathEnv: opts.pathEnv ?? process.env.PATH!, freePort: async () => 0, keepWeb: async (m) => m, groupRss: async () => 5_000_000, groupsRss: async (g) => g.length * 1_000_000, groupsStats: async (g) => new Map(g.map((pg) => [pg, { memory: 2_000_000, cpu: 1.25, processes: 3 }])), totalMemory: 16 * 1024 ** 3,
     backupStatus: () => ({ exit: 0, line: 'rsync exit 0', at: 2000, lastCleanAt: 2000 }), version: '9.9.9', configFile: '/cfg/config.json',
     activity,
     proxyUp: () => !!opts.proxy, proxyPort: 7700, outside: opts.outside,
@@ -994,6 +994,20 @@ test('status: what the running servers use together, the last clean backup and t
   await until(() => s.runner.state('app').status === 'running');
   const st = JSON.parse((await s.call('GET', '/api/status')).body);
   assert.deepEqual([st.serving, st.memory], [1, 1_000_000]);
+});
+
+test('servers: each running server with its memory, CPU and processes, behind the token', async () => {
+  const s = setup();
+  assert.equal((await s.call('GET', '/api/servers')).status, 403);
+  const empty = JSON.parse((await s.call('GET', '/api/servers', { 'X-Oberth-Token': TOKEN })).body);
+  assert.deepEqual([empty.servers, empty.total.memory, empty.macMemory], [[], undefined, 16 * 1024 ** 3]);
+  await s.post('/api/projects/app/launch', { mode: 'local', open: false });
+  await until(() => s.runner.state('app').status === 'running');
+  const r = JSON.parse((await s.call('GET', '/api/servers', { 'X-Oberth-Token': TOKEN })).body);
+  assert.equal(r.servers.length, 1);
+  const [one] = r.servers;
+  assert.deepEqual([one.id, one.memory, one.cpu, one.processes, typeof one.pgid, typeof one.startedAt], ['app', 2_000_000, 1.3, 3, 'number', 'number']);
+  assert.deepEqual(r.total, { memory: 2_000_000, cpu: 1.3, processes: 3 });
 });
 
 test('config: how many folders are left out, never their names; Settings can show config.json in Finder', async () => {

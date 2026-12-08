@@ -701,6 +701,25 @@ summary.lbline:hover { background: var(--hover); }
 .sfoot .ln span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sfoot .ln b { color: var(--text); font-weight: 500; }
 .sfoot .ln svg { width: 14px; height: 14px; flex: none; color: var(--icon); }
+.sfoot .ln.stat { width: calc(100% + 12px); margin: -3px -6px; padding: 3px 6px; border: none; border-radius: var(--rs); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sfoot .ln.stat:hover, .sfoot .ln.stat[aria-expanded="true"] { background: var(--hover); }
+.sfoot .ln.stat .v { margin-left: auto; color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; overflow: visible; }
+.sfoot .ln.stat svg:last-child { width: 12px; height: 12px; color: var(--faint); margin-left: -4px; }
+.srv-pop { position: fixed; z-index: 15; width: 520px; max-width: calc(100vw - 16px); background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 12px 32px -12px rgba(0,0,0,.3); padding: 12px 14px 10px; }
+.srv-pop header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.srv-pop h3 { margin: 0; font-family: var(--head); font-size: 15px; font-weight: 500; }
+.srv-sum { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.srv { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.srv th { text-align: left; font-weight: 500; font-size: 11.5px; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.srv td { padding: 5px 6px; border-bottom: 1px solid var(--soft); white-space: nowrap; color: var(--text); }
+.srv tbody tr:last-child td { border-bottom: none; }
+.srv tfoot td { border-top: 1px solid var(--line); border-bottom: none; color: var(--muted); font-weight: 500; }
+.srv .num { text-align: right; font-variant-numeric: tabular-nums; }
+.srv .mono { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.srv-name { border: none; background: none; padding: 0; font: inherit; color: var(--text); cursor: pointer; max-width: 150px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.srv-name:hover { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.srv-note { margin: 8px 0 0; font-size: 11.5px; color: var(--muted); }
+.srv-note code { font-family: var(--mono); font-size: 11px; }
 .sfoot .ln.bad { color: var(--red); }
 .sfoot .ln.warn { color: var(--d); }
 .sfoot .bdot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); flex: none; margin: 0 3.5px; }

@@ -19,6 +19,7 @@
   const size = (b) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`);
   const I = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const I_MEM = I('<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>');
+  const I_MORE = I('<path d="m9 6 6 6-6 6"/>');
   const I_BACKUP = I('<path d="M4 7h16v4H4zM5 11v8h14v-8"/><path d="M10 15h4"/>');
 
   // ---------- status: the service, what the servers use, the last backup ----------
@@ -33,7 +34,7 @@
     if (down) lines.push('<div class="ln bad"><span class="bdot"></span><span>Can\'t reach the Oberth service</span></div>');
     if (st) {
       // only while something runs: the Now column already says when nothing does
-      if (st.serving) lines.push(`<div class="ln">${I_MEM}<span title="Memory of the dev servers Oberth started">${cap(say(st.serving))} server${st.serving === 1 ? ' uses' : 's use'} <b>${st.memory ? size(st.memory) : 'some memory'}</b></span></div>`);
+      if (st.serving) lines.push(`<button type="button" class="ln stat" data-servers aria-haspopup="dialog" aria-expanded="${!!$('#srv-pop')}" title="${cap(say(st.serving))} dev server${st.serving === 1 ? '' : 's'} Oberth started. Click for details">${I_MEM}<span class="k">Memory</span><span class="v">${st.memory ? size(st.memory) : '—'}</span>${I_MORE}</button>`);
       if (st.backup) lines.push(`<div class="ln${st.backup.ok ? '' : ' warn'}">${I_BACKUP}<span title="From the backup log">${st.backup.at ? `${st.backup.ok ? 'Backed up' : 'Last clean backup'} ${when(st.backup.at)}` : 'No clean backup in the log'}</span></div>`);
     }
     const html = lines.join('');
@@ -41,6 +42,75 @@
   }
   status();
   setInterval(status, 10_000);
+
+  // ---------- the servers' details: what each one uses, behind the memory line ----------
+  const TOKEN = document.querySelector('meta[name="oberth-token"]')?.content;
+  const pct = (n) => (n === undefined ? '—' : `${n < 10 ? n.toFixed(1) : Math.round(n)}%`);
+  const mem = (b) => (b === undefined ? '—' : size(b));
+  function up(ms) {
+    const m = Math.max(0, Math.floor((Date.now() - ms) / 60_000));
+    if (m < 1) return 'under 1 min';
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h} h ${m % 60} min`;
+    return `${Math.floor(h / 24)} d ${h % 24} h`;
+  }
+  let srvTimer = 0;
+  function closeServers() {
+    clearInterval(srvTimer); srvTimer = 0;
+    $('#srv-pop')?.remove();
+    document.querySelector('[data-servers]')?.setAttribute('aria-expanded', 'false');
+  }
+  function place(pop) {
+    const row = document.querySelector('[data-servers]');
+    if (!row) return closeServers();
+    const r = row.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, r.left)}px`;
+    pop.style.bottom = `${innerHeight - r.top + 6}px`;
+  }
+  async function fillServers() {
+    const pop = $('#srv-pop');
+    if (!pop) return;
+    let d;
+    try { const r = await fetch('/api/servers', { headers: { 'X-Oberth-Token': TOKEN } }); d = r.ok ? await r.json() : null; } catch { d = null; }
+    if (!$('#srv-pop')) return;
+    if (!d) { pop.querySelector('.srv-body').innerHTML = '<p class="srv-note">Can\'t reach the Oberth service.</p>'; return; }
+    if (!d.servers.length) return closeServers();
+    const t = d.total;
+    const row = (x) => `<tr><td><button type="button" class="srv-name" data-open="${esc(x.id)}" title="Open ${esc(x.name)}">${esc(x.name)}</button></td><td class="mono">${x.port ?? '—'}</td><td class="mono">${x.pgid ?? '—'}</td><td class="num">${x.processes ?? '—'}</td><td class="num">${pct(x.cpu)}</td><td class="num">${mem(x.memory)}</td><td class="num"${x.startedAt ? ` title="Started ${esc(new Date(x.startedAt).toLocaleString())}"` : ''}>${x.startedAt ? up(x.startedAt) : '—'}</td></tr>`;
+    pop.querySelector('.srv-sum').textContent = t.memory !== undefined ? `${size(t.memory)} of ${size(d.macMemory)}` : '';
+    pop.querySelector('.srv-body').innerHTML = `<table class="srv"><thead><tr><th>Project</th><th>Port</th><th title="Process group">PGID</th><th class="num" title="Processes in the group">Proc</th><th class="num" title="Percent of one core">CPU</th><th class="num" title="Resident memory">Memory</th><th class="num">Uptime</th></tr></thead><tbody>${d.servers.map(row).join('')}</tbody>${d.servers.length > 1 ? `<tfoot><tr><td>Total</td><td></td><td></td><td class="num">${t.processes ?? '—'}</td><td class="num">${pct(t.cpu)}</td><td class="num">${mem(t.memory)}</td><td></td></tr></tfoot>` : ''}</table><p class="srv-note">Resident memory and CPU of each server's process group, from <code>ps</code>. Updates every few seconds.</p>`;
+    place(pop);
+  }
+  function openServers() {
+    if ($('#srv-pop')) return closeServers();
+    const pop = document.createElement('div');
+    pop.id = 'srv-pop'; pop.className = 'srv-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Dev servers');
+    pop.innerHTML = '<header><h3>Dev servers</h3><span class="srv-sum"></span></header><div class="srv-body"><p class="srv-note">Reading…</p></div>';
+    document.body.append(pop);
+    document.querySelector('[data-servers]')?.setAttribute('aria-expanded', 'true');
+    place(pop);
+    fillServers();
+    srvTimer = setInterval(fillServers, 3000);
+  }
+  function openProject(id) {
+    closeServers();
+    if (location.pathname === '/' && typeof window.select === 'function') {
+      if (location.hash) { history.pushState(null, '', '/'); dispatchEvent(new HashChangeEvent('hashchange')); }
+      window.select(id);
+    } else {
+      try { localStorage.setItem('selected', id); } catch { /* private window */ }
+      location.href = '/';
+    }
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-servers]')) { openServers(); return; }
+    const o = e.target.closest('#srv-pop [data-open]');
+    if (o) { openProject(o.dataset.open); return; }
+    if ($('#srv-pop') && !e.target.closest('#srv-pop')) closeServers();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#srv-pop')) { closeServers(); document.querySelector('[data-servers]')?.focus(); } });
+  addEventListener('resize', () => { const p = $('#srv-pop'); if (p) place(p); });
 
   // ---------- the keyboard shortcuts ----------
   const K = (keys, what) => `<div class="k"><span>${what}</span><span>${keys.map((k) => `<kbd>${esc(k)}</kbd>`).join(' ')}</span></div>`;

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { homedir, userInfo } from 'node:os';
+import { homedir, totalmem, userInfo } from 'node:os';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { guard, hostOk } from './auth.ts';
@@ -27,7 +27,7 @@ import type { LiveChecker } from './livecheck.ts';
 import { foreignUrl, keepWebListeners, matchForeign } from './ports.ts';
 import { addressOf, hostTable, PROXY_PORT, type Target } from './proxy.ts';
 import { preflight, readFacts, type Finding } from './preflight.ts';
-import { groupRss, groupsRss } from './procinfo.ts';
+import { groupRss, groupsRss, groupsStats, type GroupStats } from './procinfo.ts';
 import { stripAnsi } from './ansi.ts';
 import { formatReport, issueUrl, type DoctorReport, type ServiceFacts } from './doctor.ts';
 import { qrSvg } from './qr.ts';
@@ -62,6 +62,10 @@ export interface AppDeps {
   /** resident memory of a process group in bytes, and of several together; tests pass fakes */
   groupRss?: (pgid: number) => Promise<number | undefined>;
   groupsRss?: (pgids: number[]) => Promise<number | undefined>;
+  /** memory, CPU and process count of each process group, for the sidebar's details; tests pass fakes */
+  groupsStats?: (pgids: number[]) => Promise<Map<number, GroupStats>>;
+  /** the Mac's memory in bytes, beside the servers' total; tests pass a number */
+  totalMemory?: number;
   /** the backup module's reading of its log, for the sidebar's status; absent without the module */
   backupStatus?: () => BackupStatus | null;
   /** Oberth's own version (package.json), for the sidebar */
@@ -196,6 +200,18 @@ export function createApp(deps: AppDeps) {
     const memory = live.length ? await (deps.groupsRss ?? groupsRss)(live.map((st) => st.pid!)) : undefined;
     const b = deps.backupStatus?.() ?? null;
     return { serving: live.length, memory, backup: b ? { at: b.lastCleanAt ?? null, ok: b.exit === 0 && b.lastCleanAt !== undefined } : null, version: deps.version ?? null };
+  }
+
+  // each running server with what it uses, for the details behind the sidebar's memory line
+  async function servers() {
+    const live = deps.projects().map((p) => ({ p, st: runner.state(p.id) })).filter(({ st }) => st.status === 'running' && st.pid);
+    const stats = await (deps.groupsStats ?? groupsStats)(live.map(({ st }) => st.pid!));
+    const list = live.map(({ p, st }) => {
+      const g = stats.get(st.pid!);
+      return { id: p.id, name: p.name, url: st.url, port: portOf(st.url), pgid: st.pid, startedAt: st.startedAt, memory: g?.memory, cpu: g ? Math.round(g.cpu * 10) / 10 : undefined, processes: g?.processes };
+    }).sort((a, b) => (b.memory ?? 0) - (a.memory ?? 0));
+    const sum = (k: 'memory' | 'cpu' | 'processes') => (list.some((x) => x[k] !== undefined) ? list.reduce((n, x) => n + (x[k] ?? 0), 0) : undefined);
+    return { servers: list, total: { memory: sum('memory'), cpu: sum('cpu'), processes: sum('processes') }, macMemory: deps.totalMemory ?? totalmem() };
   }
 
   /** When each project was last used: launched or opened from Oberth, or a request through its stable address. For the idle offer. */
@@ -594,6 +610,10 @@ export function createApp(deps: AppDeps) {
       if (path === '/api/config') return json(res, setup());
       // the sidebar's status; no token: memory, a backup time and a version say nothing private
       if (path === '/api/status') return json(res, await status());
+      if (path === '/api/servers') {
+        if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden'); // project names and process ids
+        return json(res, await servers());
+      }
       // the version of the pages' files; an open page reloads when it changes (no token: it says nothing private)
       if (path === '/api/ui') return json(res, { version: uiVersion() });
       // still no script and no token: only the sidebar is put in

@@ -4,6 +4,10 @@ Notable changes to Oberth. The format follows [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Changed
+
+- The sidebar's footer shows the dev servers' memory as a readout ("Memory 155 MB"). Clicking it lists each running server with its port, process group, processes, CPU, memory and uptime; a project's name there opens it.
+
 ## [0.10.0] - 2026-12-07
 
 ### Added
