@@ -99,6 +99,18 @@ export class ScriptRunner {
     await Promise.all(waits);
   }
 
+  /** Forget: cancels a project's running scripts, waits for them, and drops its results. */
+  async forget(id: string): Promise<void> {
+    const waits = [...this.children.entries()].filter(([key]) => key.split('\0')[0] === id).map(([key, child]) => {
+      const done = new Promise<void>((r) => child.once('close', () => r()));
+      this.cancel(id, key.split('\0')[1]);
+      return done;
+    });
+    await Promise.all(waits);
+    delete this.results[id];
+    this.save();
+  }
+
   private save(): void {
     // only finished results are worth keeping across restarts
     const done: Record<string, Record<string, ScriptResult>> = {};

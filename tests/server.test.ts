@@ -37,7 +37,7 @@ const TOKEN = 'a'.repeat(64);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 5000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error('timeout'); await sleep(50); } };
 
-function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean>; saveProjectConfig?: (id: string, patch: SettingsPatch) => void; ui?: AppDeps['ui'] } = {}) {
+function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean>; saveProjectConfig?: (id: string, patch: SettingsPatch) => void; forgetInConfig?: (id: string, folder: string) => void; ui?: AppDeps['ui'] } = {}) {
   const dir = makeTree({ 'a.txt': '' });
   const projects: Project[] = opts.projects ?? [
     { id: 'app', relPath: 'app', dir, name: 'App', kind: 'app', starter: { type: 'override', argv: [process.execPath, FAKE] }, scripts: { test: 'x', typecheck: 'x', slow: 'x', dev: 'x', predev: 'x' }, needsInstall: false },
@@ -54,7 +54,7 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
   const runner = new Runner({ logDir: mkdtempSync(join(tmpdir(), 'logs-')), onReady: (id, url) => app.onReady(id, url), onStatus: (id, st, from) => app.onStatus(id, st, from), windowGraceMs: 300 });
   const activity = new ActivityLog(stateDir);
   app = createApp({
-    projects: () => projects, runner, scripts, token: TOKEN, stateDir, defaults: opts.defaults ?? {}, saveProjectConfig: opts.saveProjectConfig,
+    projects: () => projects, runner, scripts, token: TOKEN, stateDir, defaults: opts.defaults ?? {}, saveProjectConfig: opts.saveProjectConfig, forgetInConfig: opts.forgetInConfig,
     iconsDir: makeTree({ 'app.svg': '<svg>app</svg>' }),
     dashboardDir: opts.dashboardDir ?? makeTree({ 'index.html': '<html><head><title>x</title></head><body></body></html>', 'app.js': '', 'logbook.html': '<html><head><title>l</title></head><body>logbook page</body></html>', 'logbook.js': '', 'style.css': '', 'logo.svg': '<svg/>', 'emblem.svg': '<svg/>', 'about.html': '<html>about page</html>' }),
     listeners: async () => opts.listeners?.(dir) ?? [],
@@ -91,7 +91,7 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
       req.end();
     });
   const post = (path: string, body: unknown = {}, headers: Record<string, string> = {}) => call('POST', path, { 'X-Oberth-Token': TOKEN, ...headers }, body);
-  return { call, post, opened, claude, editor, runner, scripts, stateDir, dir, activity };
+  return { call, post, opened, claude, editor, runner, scripts, stateDir, dir, activity, app };
 }
 
 test('POST without token → 403 and nothing starts', async () => {
@@ -1008,6 +1008,46 @@ test('servers: each running server with its memory, CPU and processes, behind th
   const [one] = r.servers;
   assert.deepEqual([one.id, one.memory, one.cpu, one.processes, typeof one.pgid, typeof one.startedAt], ['app', 2_000_000, 1.3, 3, 'number', 'number']);
   assert.deepEqual(r.total, { memory: 2_000_000, cpu: 1.3, processes: 3 });
+});
+
+test('forget: everything Oberth keeps about a project goes, and its folder is left out of config.json', async () => {
+  const forgot: string[][] = [];
+  const s = setup({ forgetInConfig: (id, folder) => forgot.push([id, folder]) });
+  const H = { 'X-Oberth-Token': TOKEN };
+  await s.post('/api/projects/app/launch', { mode: 'local', open: false });
+  await until(() => s.runner.state('app').status === 'running');
+  saveAbout(s.stateDir, 'app', { description: 'An app', notes: 'next' });
+  saveAbout(s.stateDir, 'win', { description: 'Stays' });
+  await s.post('/api/projects/app/asks', { text: 'Review this' });
+  await s.post('/api/ideas', { title: 'Dark mode', projectId: 'app' });
+  await s.post('/api/ideas', { title: 'For the window', projectId: 'win' });
+  await s.post('/api/projects/app/hide');
+  assert.equal((await s.call('GET', '/api/projects/app/forget')).status, 403);
+  const plan = JSON.parse((await s.call('GET', '/api/projects/app/forget', H)).body);
+  assert.deepEqual([plan.about, plan.asks, plan.ideas, plan.pinnedOrHidden, plan.available, plan.events > 0, plan.logs > 0], [true, 1, 1, true, true, true, true]);
+  assert.equal((await s.post('/api/projects/app/forget')).status, 200);
+  assert.equal(s.runner.state('app').status, 'stopped');
+  assert.equal(forgot.length, 1);
+  assert.equal(forgot[0][0], 'app');
+  assert.deepEqual(Object.keys(loadAbout(s.stateDir)), ['win']);
+  assert.ok(!loadSettings(s.stateDir).hidden.includes('app'));
+  assert.equal(s.activity.countOf('app'), 0);
+  assert.ok(!existsSync(s.runner.logPath('app')));
+  const ideas = JSON.parse((await s.call('GET', '/api/ideas', H)).body);
+  assert.deepEqual([...ideas.forProjects, ...ideas.dropped].map((i: any) => i.title), ['For the window']);
+  const after = JSON.parse((await s.call('GET', '/api/projects/app/forget', H)).body);
+  assert.deepEqual([after.about, after.asks, after.ideas, after.logs, after.events], [false, 0, 0, 0, 0]);
+});
+
+test('forget: unavailable without a writable config.json, and never for Oberth itself', async () => {
+  const s = setup();
+  const H = { 'X-Oberth-Token': TOKEN };
+  assert.equal(JSON.parse((await s.call('GET', '/api/projects/app/forget', H)).body).available, false);
+  assert.equal((await s.post('/api/projects/app/forget')).status, 404);
+  const forgot: string[] = [];
+  const me = setup({ forgetInConfig: (id) => forgot.push(id), projects: [{ id: 'oberth', relPath: 'oberth', dir: '/oberth', name: 'Oberth', kind: 'app', starter: { type: 'oberth-demo' } as any, scripts: {}, needsInstall: false }] });
+  assert.equal((await me.post('/api/projects/oberth/forget')).status, 400);
+  assert.deepEqual(forgot, []);
 });
 
 test('config: how many folders are left out, never their names; Settings can show config.json in Finder', async () => {

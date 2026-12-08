@@ -291,6 +291,35 @@ export function cleanSettingsPatch(body: unknown): SettingsPatch {
  * sees half, and a failed write leaves no temporary file behind.
  */
 export function writeProjectSettings(file: string, id: string, patch: SettingsPatch): void {
+  editConfig(file, (raw) => {
+    const projects = projectsOf(raw);
+    const entry: Record<string, unknown> = isObj(projects[id]) ? { ...projects[id] as Record<string, unknown> } : {};
+    for (const [k, v] of Object.entries(patch)) { if (v === null) delete entry[k]; else if (v !== undefined) entry[k] = v; }
+    if (Object.keys(entry).length) projects[id] = entry; else delete projects[id];
+    raw.projects = projects;
+  });
+}
+
+/** Forget: a project's entry leaves config.json and its folder joins `exclude`, so discovery never finds it again. Same care as writeProjectSettings. */
+export function forgetInConfig(file: string, id: string, folder: string): void {
+  editConfig(file, (raw) => {
+    const projects = projectsOf(raw);
+    delete projects[id];
+    if (Object.keys(projects).length) raw.projects = projects; else delete raw.projects;
+    if (raw.exclude !== undefined && !Array.isArray(raw.exclude)) throw new Error('config.json "exclude" isn\'t a list; fix it by hand first');
+    const exclude = (raw.exclude ?? []) as unknown[];
+    if (!exclude.includes(folder)) exclude.push(folder);
+    raw.exclude = exclude;
+  });
+}
+
+function projectsOf(raw: Record<string, unknown>): Record<string, unknown> {
+  if (raw.projects !== undefined && !isObj(raw.projects)) throw new Error('config.json "projects" isn\'t an object; fix it by hand first');
+  return (raw.projects ?? {}) as Record<string, unknown>;
+}
+
+/** Reads config.json, lets `change` edit it, writes it back whole and renames it into place (see writeProjectSettings). */
+function editConfig(file: string, change: (raw: Record<string, unknown>) => void): void {
   let raw: Record<string, unknown> = {};
   const present = existsSync(file);
   if (present) {
@@ -299,12 +328,7 @@ export function writeProjectSettings(file: string, id: string, patch: SettingsPa
     if (!isObj(parsed)) throw new Error("config.json isn't a JSON object; fix it by hand first");
     raw = parsed;
   }
-  if (raw.projects !== undefined && !isObj(raw.projects)) throw new Error('config.json "projects" isn\'t an object; fix it by hand first');
-  const projects = (raw.projects ?? {}) as Record<string, unknown>;
-  const entry: Record<string, unknown> = isObj(projects[id]) ? { ...projects[id] as Record<string, unknown> } : {};
-  for (const [k, v] of Object.entries(patch)) { if (v === null) delete entry[k]; else if (v !== undefined) entry[k] = v; }
-  if (Object.keys(entry).length) projects[id] = entry; else delete projects[id];
-  raw.projects = projects;
+  change(raw);
   const target = present ? realpathSync(file) : file;
   const mode = present ? statSync(target).mode & 0o7777 : 0o644;
   const tmp = `${target}.${process.pid}.tmp`;

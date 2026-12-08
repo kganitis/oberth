@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyConfig, cleanSettingsPatch, excluded, loadConfig, parseConfig, projectId, rootOf, serviceLogPath, stateDirOf, watchConfig, writeProjectSettings } from '../service/config.ts';
+import { applyConfig, cleanSettingsPatch, excluded, loadConfig, parseConfig, projectId, rootOf, serviceLogPath, stateDirOf, watchConfig, writeProjectSettings, forgetInConfig } from '../service/config.ts';
 import { makeTree } from './fixtures/tree.ts';
 
 const H = '/Users/someone';
@@ -244,4 +244,20 @@ test('mcp: "full" by default, "read-only" when asked, anything else said and lef
 test('the service log is in the logs folder unless OBERTH_SERVICE_LOG says where (a Homebrew install)', () => {
   assert.equal(serviceLogPath('/logs', {}), '/logs/service.log');
   assert.equal(serviceLogPath('/logs', { OBERTH_SERVICE_LOG: '/opt/homebrew/var/log/oberth.log' }), '/opt/homebrew/var/log/oberth.log');
+});
+
+test('forgetInConfig: the entry goes, the folder joins exclude once, everything else stays', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  const file = join(dir, 'config.json');
+  writeFileSync(file, JSON.stringify({ roots: ['~/Dev'], exclude: ['private'], projects: { app: { name: 'App' }, other: { liveUrl: 'https://x.dev' } } }));
+  forgetInConfig(file, 'app', '~/Dev/app');
+  forgetInConfig(file, 'app', '~/Dev/app');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { roots: ['~/Dev'], exclude: ['private', '~/Dev/app'], projects: { other: { liveUrl: 'https://x.dev' } } });
+  forgetInConfig(file, 'other', '~/Dev/other');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).projects, undefined);
+  writeFileSync(file, JSON.stringify({ exclude: 'oops' }));
+  assert.throws(() => forgetInConfig(file, 'app', '~/Dev/app'), /exclude/);
+  writeFileSync(file, '{ not json');
+  assert.throws(() => forgetInConfig(file, 'app', '~/Dev/app'), /valid JSON/);
+  assert.equal(readFileSync(file, 'utf8'), '{ not json');
 });

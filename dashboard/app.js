@@ -1073,7 +1073,8 @@ async function drawInfo(p) {
     AI?.can.states && [AI.label, p.assistant ? `${esc(p.assistant.title)}: ${p.assistant.waiting ? '<b>waiting for your answer</b>' : p.assistant.working ? '<b>working now</b>' : `idle, last active ${ago(p.assistant.at)}`}${p.assistant.others ? `, and ${plural(p.assistant.others, 'more session')}` : ''}` : `No ${esc(AI.label)} session`],
     ['Log', `<code>${esc(i.logPath)}</code>`],
   ].filter(Boolean);
-  $('#p-info').innerHTML = `${settingsCard(p, i)}<div class="sec"><h4>How it runs</h4><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
+  const forget = i.settings?.editable && !p.self ? `<div class="sec pforget"><h4>Forget this project</h4><p class="note">Removes everything Oberth keeps about it and leaves its folder out from now on. The folder itself stays as it is.</p><button class="btn" data-forget="${esc(p.id)}">Forget…</button></div>` : '';
+  $('#p-info').innerHTML = `${settingsCard(p, i)}<div class="sec"><h4>How it runs</h4><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>${forget}`;
 }
 // What config.json says for this project, kept by Oberth and changed here or in the file; the rest of the file is the
 // person's to edit (docs/configuration.md)
@@ -1100,6 +1101,62 @@ function editSettings(p) {
       <div class="about-actions"><button class="btn go" type="submit">Save</button><button class="btn" type="button" data-pset="cancel">Cancel</button></div>
     </form>`;
   $('#pset-form [name=name]').focus();
+}
+
+// Forget: everything Oberth keeps about a project goes, and its folder is left out. Says exactly what, and that only
+// a backup of the state folder brings it back.
+async function showForget(id) {
+  const p = projects.find((x) => x.id === id);
+  if (!p || $('#forget-veil')) return;
+  const r = await fetch(`/api/projects/${enc(id)}/forget`, { headers: auth }).catch(() => null);
+  const f = r?.ok ? await r.json() : null;
+  if (!f?.available) return toast(`Oberth can't forget <b>${esc(p.name)}</b> here.`);
+  const items = [
+    (p.status === 'running' || p.status === 'starting') && 'Its dev server is stopped first.',
+    f.about && 'Its About: the description, status and Next you wrote.',
+    f.asks && `${capital(plural(f.asks, 'ask'))} waiting for you.`,
+    f.ideas && `${capital(plural(f.ideas, 'idea'))} for it.`,
+    f.events && `Its history: ${plural(f.events, 'event')} behind the Logbook, Recap and Where you left off.`,
+    f.logs && `${capital(plural(f.logs, 'log file'))} of its dev server and scripts.`,
+    f.settings && 'Its name, live site and port in config.json.',
+    f.pinnedOrHidden && 'Its place among pinned or hidden projects.',
+  ].filter(Boolean);
+  const state = SETUP.configFile ? SETUP.configFile.replace(/\/[^/]*$/, '') : "Oberth's state folder";
+  const v = document.createElement('div');
+  v.className = 'veil'; v.id = 'forget-veil';
+  v.innerHTML = `<div class="sheet-box forget" role="alertdialog" aria-modal="true" aria-labelledby="forget-title">
+    <header><h2 id="forget-title">Forget ${esc(p.name)}?</h2></header>
+    <div class="fbody">
+      <p>Oberth removes everything it keeps about ${esc(p.name)}, as if it had never been added:</p>
+      ${items.length ? `<ul>${items.map((t) => `<li>${t}</li>`).join('')}</ul>` : '<p class="note">It keeps nothing about it yet beyond the listing.</p>'}
+      <p>Its folder, <code>${esc(f.folder)}</code>, stays as it is, and nothing inside it changes. Oberth leaves it out from now on through <code>exclude</code> in config.json; taking it out of there lists it again, as new.</p>
+      <p class="fwarn"><b>This can't be undone.</b> Only a backup of <code>${esc(state)}</code> brings back what is listed above.</p>
+      <p class="ferr" hidden></p>
+    </div>
+    <footer><button type="button" class="btn" data-forget-cancel>Cancel</button><button type="button" class="btn go" data-forget-go>Forget ${esc(p.name)}</button></footer>
+  </div>`;
+  const close = () => { v.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  v.addEventListener('click', async (e) => {
+    if (e.target === v || e.target.closest('[data-forget-cancel]')) return close();
+    const go = e.target.closest('[data-forget-go]');
+    if (!go) return;
+    go.disabled = true; go.textContent = 'Forgetting…';
+    const res = await fetch(`/api/projects/${enc(id)}/forget`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null);
+    if (!res?.ok) {
+      const er = v.querySelector('.ferr');
+      er.textContent = (await res?.json().catch(() => null))?.error ?? "Couldn't reach the Oberth service.";
+      er.hidden = false; go.disabled = false; go.textContent = `Forget ${p.name}`;
+      return;
+    }
+    close();
+    if (selected === id) select(null);
+    toast(`Forgot <b>${esc(p.name)}</b>.`);
+    refresh();
+  });
+  document.body.append(v);
+  v.querySelector('[data-forget-cancel]').focus();
 }
 
 // How often each tab refetches while it is open (git runs real git commands).
@@ -1208,6 +1265,8 @@ document.addEventListener('click', async (e) => {
     closeStatusMenu();
     return changeAbout(id, pick === 'released' ? { released: !cur.released } : { status: pick || undefined });
   }
+  const fg = e.target.closest('[data-forget]');
+  if (fg) return showForget(fg.dataset.forget);
   closeStatusMenu();
   if (!e.target.closest('#lmenu')) closeLaterMenu();
   const extra = e.target.closest('[data-idle],[data-ref],[data-askfail],[data-config],[data-released],[data-firstrun],[data-doctor]');
@@ -1334,6 +1393,7 @@ function commands() {
     if (p.phone && st !== 'stopping') add('Open on phone', '', () => doAct(p.id, 'phone'));
     add(p.pinned ? 'Unpin' : 'Pin', p.pinned ? '' : 'to the top of its group', () => doAct(p.id, p.pinned ? 'unpin' : 'pin'));
     add(p.hidden ? 'Unhide' : 'Hide', '', () => doAct(p.id, p.hidden ? 'unhide' : 'hide'));
+    if (!p.self) add('Forget…', 'remove it from Oberth for good', () => showForget(p.id));
   }
   for (const it of [...agenda.needs, ...agenda.look]) {
     const needs = it.level === 'needs';

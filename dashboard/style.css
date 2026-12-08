@@ -756,6 +756,15 @@ summary.lbline:hover { background: var(--hover); }
 .sheet-box header { display: flex; align-items: center; padding: 16px 20px 10px; }
 .sheet-box header h2 { margin: 0; font-size: 18px; }
 .sheet-box header .btn { margin-left: auto; }
+/* Forget's warning */
+.forget .fbody { padding: 0 20px 6px; font-size: 13.5px; }
+.forget .fbody p { margin: 0 0 10px; }
+.forget .fbody ul { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 4px; }
+.forget .fbody code { font-family: var(--mono); font-size: 12px; }
+.forget .fwarn { padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--rs); background: var(--soft); }
+.forget .ferr { color: var(--red); }
+.forget footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--soft); }
+.pforget p { margin: 0 0 8px; }
 .keys { padding: 4px 20px 18px; display: grid; gap: 14px; }
 .keys h3 { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
 .keys .k { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 13.5px; border-top: 1px solid var(--soft); }

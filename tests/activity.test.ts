@@ -98,3 +98,20 @@ test('workSince counts commits and turns that changed the project after a moment
   assert.deepEqual(b.workSince('p', nov(3, 0)), { lastAt: nov(4, 12), commits: 1, turns: 2 }, 'a turn whose change arrives after it');
   assert.equal(b.workOf('p').filter((e) => e.kind === 'session').length, 3, 'workOf still has every turn');
 });
+
+test('forget: a project\'s events leave every day, an emptied day loses its file, others stay', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'act-'));
+  const day1 = new Date(2026, 0, 5, 10).getTime(), day2 = new Date(2026, 0, 6, 10).getTime();
+  const log = new ActivityLog(dir, () => day2);
+  log.add({ at: day1, id: 'gone', kind: 'launch', text: 'launched' });
+  log.addOnce({ at: day1, id: 'gone', kind: 'commit', text: 'abc fix', key: 'gone:abc' });
+  log.add({ at: day2, id: 'gone', kind: 'stopped', text: 'stopped' });
+  log.add({ at: day2, id: 'kept', kind: 'launch', text: 'launched' });
+  assert.equal(log.workOf('gone').length, 1);
+  assert.equal(log.countOf('gone'), 3);
+  assert.equal(log.forget('gone'), 3);
+  assert.deepEqual([log.countOf('gone'), log.countOf('kept'), log.workOf('gone').length], [0, 1, 0]);
+  assert.deepEqual(readdirSync(join(dir, 'activity')).sort(), ['2026-01-06.jsonl']);
+  // a commit found again after forgetting is recorded again
+  assert.equal(log.addOnce({ at: day1, id: 'gone', kind: 'commit', text: 'abc fix', key: 'gone:abc' }), true);
+});

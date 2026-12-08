@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { homedir, totalmem, userInfo } from 'node:os';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { extname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { guard, hostOk } from './auth.ts';
 import { buildPlan, phoneAvailable } from './commands.ts';
 import { launcherOf } from './launchers.ts';
@@ -36,6 +36,7 @@ import { lastChange, recency, recencyOf } from './recent.ts';
 import type { Runner } from './runner.ts';
 import { scriptNames, type ScriptRunner } from './scripts.ts';
 import { loadSettings, saveSettings } from './settings.ts';
+import { forgetPlan, forgetState } from './forget.ts';
 import { pmOf, type Defaults, type Listener, type Mode, type Project } from './types.ts';
 import { cleanSettingsPatch, excluded, projectId, rootLabel, type Root, type SettingsPatch } from './config.ts';
 
@@ -52,6 +53,8 @@ export interface AppDeps {
   defaults: Defaults;
   /** changes a project's own settings (name, live URL, openPort) in config.json and takes them up; absent means they can't be changed */
   saveProjectConfig?: (id: string, patch: SettingsPatch) => void;
+  /** Forget: drops a project's entry from config.json and adds its folder to `exclude`; absent, Forget is unavailable */
+  forgetInConfig?: (id: string, folder: string) => void;
   listeners: () => Promise<Listener[]>;
   pathEnv: string;
   /** whether the Docker daemon answers (undefined: not known yet), for the pre-flight check of launches that run docker; absent, it isn't checked */
@@ -403,6 +406,9 @@ export function createApp(deps: AppDeps) {
       settings: { ...(deps.defaults[p.id] ?? {}), editable: !!deps.saveProjectConfig },
     };
   }
+
+  // Oberth's own folder, listed to run a demo copy, can't be forgotten
+  const isSelf = (p: Project): boolean => p.starter.type === 'oberth-demo' || (!!deps.self && (p.id === deps.self.id || realDir(p.dir) === realDir(deps.self.dir)));
 
   function setFlag(list: 'hidden' | 'pinned', id: string, on: boolean) {
     const s = loadSettings(deps.stateDir);
@@ -761,6 +767,11 @@ export function createApp(deps: AppDeps) {
           if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden');
           return json(res, await info(p));
         }
+        if (parts[3] === 'forget') {
+          // what Forget would remove, for the warning before it
+          if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden');
+          return json(res, { ...forgetPlan(deps.stateDir, dirname(runner.logPath(p.id)), p.id), events: deps.activity?.countOf(p.id) ?? 0, settings: Object.keys(deps.defaults[p.id] ?? {}).length > 0, folder: tilde(p.dir), available: !!deps.forgetInConfig && !isSelf(p) });
+        }
         if (parts[3] === 'asks') {
           if (!on('agenda')) throw offError('agenda');
           if (!guard(req, deps.token, port)) throw new HttpError(403, 'forbidden');
@@ -952,6 +963,20 @@ export function createApp(deps: AppDeps) {
         case 'unhide': setFlag('hidden', p.id, false); return json(res, { ok: true });
         case 'pin': setFlag('pinned', p.id, true); return json(res, { ok: true });
         case 'unpin': setFlag('pinned', p.id, false); return json(res, { ok: true });
+        case 'forget': {
+          // as if it was never listed: everything Oberth keeps about it goes, and its folder is left out from now on
+          if (!deps.forgetInConfig) throw new HttpError(404, "config.json can't be saved here");
+          if (isSelf(p)) throw new HttpError(400, "Oberth can't forget itself");
+          pendingOpen.delete(p.id);
+          await runner.stop(p.id);
+          await scripts.forget(p.id);
+          // config first: if it can't be written, nothing else is removed
+          try { deps.forgetInConfig(p.id, tilde(p.dir)); } catch (e: any) { throw new HttpError(409, e.message); }
+          forgetState(deps.stateDir, dirname(runner.logPath(p.id)), p.id);
+          deps.activity?.forget(p.id);
+          deps.agenda?.forget();
+          return json(res, { ok: true });
+        }
       }
     }
     throw new HttpError(404, 'not found');

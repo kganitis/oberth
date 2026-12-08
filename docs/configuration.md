@@ -17,7 +17,7 @@ A project's `name`, `liveUrl` and `openPort` can also be changed in the dashboar
 | Field | Default | What it does |
 |---|---|---|
 | `roots` | `["~/Dev"]` | The folders Oberth looks in for projects, each two levels deep. A string, or `{ "path": "...", "label": "..." }`. |
-| `exclude` | `[]` | Folders left out: a name matches a folder at the top of any root; a path (`~/...` or absolute) matches that folder anywhere. |
+| `exclude` | `[]` | Folders left out: a name matches a folder at the top of any root; a path (`~/...` or absolute) matches that folder anywhere. A project's **Forget** (its Settings tab, or ⌘K) adds its folder here as a path; take the line out to list it again, as new. |
 | `projects` | `{}` | Per project id: `name` (shown instead of the folder's), `liveUrl` (where it is deployed), `openPort` (open its dev server's own port, not the stable address). |
 | `browser` | `"Safari"` | The app pages open in, by name as `open -a` takes it (`"Google Chrome"`, `"Arc"`, `"Firefox"`), or `"default"` for the system's default browser. |
 | `editor` | `"vscode"` | The editor for "Open in …" and for search hits: `vscode`, `cursor`, `windsurf`, `zed`, `sublime`, or `finder` for none. Add others in `service/editors.ts`. |

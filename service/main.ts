@@ -11,7 +11,7 @@ import { assistantOf } from './assistant.ts';
 import { ensureToken } from './auth.ts';
 import { readBackupStatus } from './backupstatus.ts';
 import { baseEnv } from './commands.ts';
-import { applyConfig, basePath, config, loadConfig, REPO_DIR, resolveNodeBin, serviceLogPath, watchConfig, writeProjectSettings } from './config.ts';
+import { applyConfig, basePath, config, loadConfig, REPO_DIR, resolveNodeBin, serviceLogPath, watchConfig, writeProjectSettings, forgetInConfig } from './config.ts';
 import { discoverProjects } from './discover.ts';
 import { EDITORS, editorOf } from './editors.ts';
 import { makeEffects } from './effects.ts';
@@ -153,6 +153,7 @@ app = createApp({
   dashboardDir: join(root, 'dashboard'),
   defaults,
   saveProjectConfig: (id, patch) => { writeProjectSettings(config.file, id, patch); reload(); },
+  forgetInConfig: (id, folder) => { forgetInConfig(config.file, id, folder); reload(); },
   listeners: listListeners,
   pathEnv,
   dockerRunning: dockerProbe(() => systemDocker.info(baseEnv(pathEnv))),

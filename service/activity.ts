@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Tokens } from './pricing.ts';
 
@@ -98,6 +98,35 @@ export class ActivityLog {
 
   /** A project's commits and Claude turns, oldest first. */
   workOf(id: string): Activity[] { return [...(this.loadWork().get(id) ?? [])].sort((a, b) => a.at - b.at); }
+
+  /** How many events the log holds for a project, every day together. */
+  countOf(id: string): number {
+    return this.dayFiles().reduce((n, f) => n + this.read(f).filter((e) => e.id === id).length, 0);
+  }
+
+  /**
+   * Forget: every event of a project leaves the log, as if it never happened; a day left empty loses its file.
+   * Each day is written whole and renamed into place. Returns how many events went.
+   */
+  forget(id: string): number {
+    let gone = 0;
+    for (const f of this.dayFiles()) {
+      const all = this.read(f), keep = all.filter((e) => e.id !== id);
+      if (keep.length === all.length) continue;
+      gone += all.length - keep.length;
+      const path = join(this.dir, f);
+      if (!keep.length) { rmSync(path, { force: true }); continue; }
+      writeFileSync(`${path}.tmp`, keep.map((e) => JSON.stringify(e) + '\n').join(''));
+      renameSync(`${path}.tmp`, path);
+    }
+    this.work?.delete(id);
+    this.keys.clear(); // read again the next time a day is written to
+    return gone;
+  }
+
+  private dayFiles(): string[] { try { return readdirSync(this.dir).filter((f) => DAY_FILE.test(f)); } catch { return []; } }
+
+  private read(f: string): Activity[] { return this.onDay(new Date(`${f.slice(0, 10)}T12:00:00`).getTime()); }
 
   private loadWork(): Map<string, Activity[]> {
     if (this.work) return this.work;
