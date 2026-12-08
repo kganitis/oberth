@@ -19,7 +19,7 @@ export function instructions(ctx: Pick<ops.Ctx, 'roots' | 'exclude'> = {}, readO
   if (readOnly) {
     return `Oberth is the Dev Project Console on the owner's Mac: it lists every project in ${roots}, starts and stops their dev servers, and keeps what the owner wrote about each one (its About), what is waiting for them (the Agenda), their notebook of ideas (Ideas), and a searchable history of code, docs, Abouts, ideas and past assistant sessions.
 
-These tools are read-only here: the owner set them so, and the tools that change anything (${WRITE_TOOL_NAMES.join(', ')}) are left out. When something in Oberth should change (an About, a setting, an ask, an idea, a dev server to start or stop), say so to the owner instead.
+These tools are read-only here: the owner set them so, and the tools that change anything (${WRITE_TOOL_NAMES.join(', ')}) are left out. When something in Oberth should change (an About, a setting, an ask, an idea, a dev server to start or stop, a project to forget), say so to the owner instead.
 
 A project argument is an id from the projects tool or a folder path; left out, it is the project this session runs in.
 
@@ -40,13 +40,14 @@ A project argument is an id from the projects tool or a folder path; left out, i
 - A project's display name, its live URL, or opening it on its own port (a login redirect pinned to one port): set_settings, which keeps them in Oberth's config.json, as the dashboard's drawer does. Prefer it to editing config.json or writing a .oberth.json into the project.
 - When Oberth itself misbehaves (a tool says the service isn't running, something it should know is missing), run doctor and tell the owner what it reports; don't work around it.
 - Use ask only when work can't continue without the owner and the need will outlive this conversation; a question for the chat stays in the chat. Close it with close_ask once it stops applying.
-- When the owner says something is an idea for later ("that's one for later", "put it in Ideas", "idea for my-app: …"), file it with idea: with project for this or another existing project, without one for something that would be a project of its own. Only on the owner's words, never on your own initiative. Before filing, ideas or search can tell whether it is there already. Starting an idea is the owner's, in the dashboard.${exclude.length ? `
+- When the owner says something is an idea for later ("that's one for later", "put it in Ideas", "idea for my-app: …"), file it with idea: with project for this or another existing project, without one for something that would be a project of its own. Only on the owner's words, never on your own initiative. Before filing, ideas or search can tell whether it is there already. Starting an idea is the owner's, in the dashboard.
+- forget removes a project from Oberth for good. Only when the owner asks for it in their own words: call it without confirm, show them the warning it returns, and call it with confirm only after they say yes.${exclude.length ? `
 - These folders are left out of Oberth on purpose: never add them or mention them there: ${exclude.join(', ')}.` : ''}`;
 }
 
 const project = { type: 'string', description: 'Project id or folder path. Defaults to the project this session runs in.' };
-/** The tools that change something: launch and stop servers, write Abouts, settings, asks and ideas. Read-only leaves them out. */
-export const WRITE_TOOL_NAMES = ['launch', 'stop', 'check', 'set_about', 'set_settings', 'ask', 'close_ask', 'idea'];
+/** The tools that change something: launch and stop servers, write Abouts, settings, asks and ideas, forget a project. Read-only leaves them out. */
+export const WRITE_TOOL_NAMES = ['launch', 'stop', 'check', 'set_about', 'set_settings', 'ask', 'close_ask', 'idea', 'forget'];
 const READ = { readOnlyHint: true, openWorldHint: false };
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
@@ -213,6 +214,22 @@ export function tools(ctx: ops.Ctx): Tool[] {
       description: "The owner's open ideas with their ids: for new projects, for existing projects, and the projects started from ideas. With project, only that project's ideas.",
       inputSchema: { type: 'object', properties: { project: { type: 'string', description: 'Only the ideas for this project: an id, a folder path, "here" or "oberth".' } } },
       run: (a) => ops.ideas(ctx, a.project),
+    },
+    {
+      name: 'forget', title: 'Forget a project', annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      description: "Removes a project from Oberth for good, as if it had never been added: stops it, removes its About, asks, ideas, history and logs, and leaves its folder out through config.json's exclude. The folder itself is not touched. It can't be undone except from a backup of Oberth's state folder. Only when the owner asks in their own words. Without confirm it removes nothing and returns the warning to show the owner; call again with confirm: true only after the owner says yes to that warning in the chat.",
+      inputSchema: { type: 'object', required: ['project'], properties: {
+        project: { type: 'string', description: "Project id or folder path. Always named: it never stands for this session's project." },
+        confirm: { type: 'boolean', description: 'true only after the owner agreed, in the chat, to the warning a call without it returned.' },
+      } },
+      run: async (a) => {
+        if (typeof a.project !== 'string' || !a.project.trim()) throw new ops.OberthError('Name the project to forget.', 1);
+        if (a.confirm !== true) {
+          const { warning } = await ops.forgetCheck(ctx, a.project);
+          return `${warning}\n\nNothing was removed. Show the owner this warning, and call forget again with confirm: true only if they say yes.`;
+        }
+        return ops.forget(ctx, a.project);
+      },
     },
     {
       name: 'close_ask', title: 'Close an ask', annotations: { ...WRITE, idempotentHint: true },

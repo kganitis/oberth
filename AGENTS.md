@@ -15,7 +15,7 @@ Guidance for coding agents working in this repository. People start with `README
 - `scripts/get.sh` is the one-line installer people run with curl: it puts the latest release tag in `~/.oberth`, writes a first `config.json`, then runs `install.sh`. `docs/install.md` documents it.
 - `bash scripts/release.sh X.Y.Z` cuts a release: checks, moves CHANGELOG's Unreleased notes into the version, bumps `package.json`, commits and tags. Pushing the tag publishes the GitHub release (`.github/workflows/release.yml`).
 - After changes: under `service/`, restart with `launchctl kickstart -k gui/$UID/local.oberth`; in `dashboard/`, reload the page (files are served from disk); in `menubar/`, run `install.sh` (or `bash menubar/build.sh` to build only).
-- `oberth <command>` (or `node scripts/oberth.ts <command>`) is the CLI (`list`, `show`, `check`, `about`, `settings`, `ask`, `asks`, `done`, `idea`, `ideas`, `agenda`, `search`, `recap`, `launch`, `stop`, `output`, `setup`, `doctor`, `report`, `--version`); `scripts/mcp.ts` is the same as MCP tools.
+- `oberth <command>` (or `node scripts/oberth.ts <command>`) is the CLI (`list`, `show`, `check`, `about`, `settings`, `ask`, `asks`, `done`, `idea`, `ideas`, `agenda`, `search`, `recap`, `launch`, `stop`, `output`, `forget`, `setup`, `doctor`, `report`, `--version`); `scripts/mcp.ts` is the same as MCP tools.
 - `bash scripts/scrub-check.sh [folder]` looks for personal details (a private word list in the state folder, the home path, git's name and email, email addresses) before anything is published.
 - Logs: `~/Library/Logs/oberth/service.log` and `<project id>.log`. State: `~/Library/Application Support/oberth/`.
 

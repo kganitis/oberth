@@ -14,6 +14,7 @@ Every project in this folder is listed in Oberth, my local project console (`<ob
 - **A project's name, live URL, or opening on its own port** (a login redirect pinned to one port): set them with `set_settings` (or `oberth settings`), which keeps them in Oberth, not in the project.
 - **A brand-new project** gets a description and status (usually `idea` or `active`) as soon as its folder exists.
 - **Leaving something for me**: use `ask` (or `oberth ask "…"`) when work can't continue without me and the need will outlive this conversation. A question answered in the chat is not an ask. Close it with `close_ask` (or `oberth done <id>`) if it stops applying.
+- **Forgetting a project** removes it from Oberth for good. Only when I ask for it in my own words: run `forget` without `confirm` (or `oberth forget <project>` without `--yes`), show me the warning, and go ahead only after I say yes.
 - **Ideas for later**: when I say something is an idea for later, file it with `idea` (or `oberth idea "…"`), with the project it's for, or none for a new project. Only on my words. Starting one is mine, in the dashboard.
 - **Looking for earlier work**: `search` (or `oberth search "some words"`) finds words in any order across every project's code, docs and Abouts, and in past sessions. Try it when something may already have been solved elsewhere.
 - **Writing into the project**: a `.oberth.json` is fine when integration needs it, but tell me, and in a repo that is or may become public keep it out of git via `.git/info/exclude`.

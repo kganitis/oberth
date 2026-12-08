@@ -24,7 +24,7 @@ A project's `name`, `liveUrl` and `openPort` can also be changed in the dashboar
 | `assistant` | `"claude"` | `"claude"` for Claude Code through the Claude desktop app, or `"none"`. Add others in `service/assistant.ts`. |
 | `modules` | all on but `backup` | Turn parts of Oberth off: `agenda`, `logbook`, `recall`, `ideas`, `outside`, `proxy`, `backup`. |
 | `backup` | `{ "log": "~/Library/Logs/backup.log" }` | The log the `backup` module reads (see below). |
-| `mcp` | `"full"` | `"read-only"` leaves out every MCP tool that changes something (`launch`, `stop`, `check`, `set_about`, `set_settings`, `ask`, `close_ask`, `idea`), so agent sessions can read Oberth but not change it. See below. |
+| `mcp` | `"full"` | `"read-only"` leaves out every MCP tool that changes something (`launch`, `stop`, `check`, `set_about`, `set_settings`, `ask`, `close_ask`, `idea`, `forget`), so agent sessions can read Oberth but not change it. See below. |
 | `self` | `true` | Whether Oberth itself counts: listed as a project when its folder lies in a root (Launch runs the demo on port 7790), and its work in the Logbook, search and Ideas. |
 | `port` | `7777` | The dashboard and API, on `127.0.0.1` only. |
 | `proxyPort` | `7700` | The stable addresses, `http://<name>.localhost:<proxyPort>/`. |

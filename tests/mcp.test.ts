@@ -126,13 +126,35 @@ test('every tool has a name, a description and an object schema whose required f
   const handle = createMcp(devTree().ctx(fakeApi({})), '1', () => {});
   const { result }: any = await handle(rpc(1, 'tools/list'));
   const names = result.tools.map((t: any) => t.name);
-  assert.deepEqual(names.sort(), ['agenda', 'ask', 'asks', 'check', 'close_ask', 'doctor', 'idea', 'ideas', 'launch', 'output', 'project', 'projects', 'recap', 'search', 'set_about', 'set_settings', 'stop']);
+  assert.deepEqual(names.sort(), ['agenda', 'ask', 'asks', 'check', 'close_ask', 'doctor', 'forget', 'idea', 'ideas', 'launch', 'output', 'project', 'projects', 'recap', 'search', 'set_about', 'set_settings', 'stop']);
   for (const t of result.tools) {
     assert.ok(t.description.length > 20, t.name);
     assert.equal(t.inputSchema.type, 'object');
     for (const r of t.inputSchema.required ?? []) assert.ok(r in t.inputSchema.properties, `${t.name}.${r}`);
     assert.equal('run' in t, false);
   }
+});
+
+test('forget: without confirm only the warning, with confirm it forgets; always a named project, never Oberth itself', async () => {
+  const { ctx } = devTree();
+  const posts: [string, unknown][] = [];
+  const plan = { about: true, asks: 1, ideas: 2, logs: 1, events: 40, settings: false, pinnedOrHidden: false, folder: '~/Dev/app', available: true };
+  const api = fakeApi({ '/api/projects': [proj('app', { name: 'App', status: 'running' }), proj('oberth', { self: true })], '/api/projects/app/forget': plan, '/api/projects/oberth/forget': { ...plan, available: false } }, posts);
+  const handle = createMcp(ctx(api), '1', () => {});
+  const call = async (args: unknown) => ((await handle(rpc(1, 'tools/call', { name: 'forget', arguments: args }))) as any).result;
+  const warn = await call({ project: 'app' });
+  assert.match(warn.content[0].text, /Its dev server is stopped first[\s\S]*1 ask waiting[\s\S]*2 ideas for it[\s\S]*40 events[\s\S]*~\/Dev\/app, stays as it is[\s\S]*can't be undone[\s\S]*Nothing was removed/);
+  assert.deepEqual(posts, []);
+  assert.match((await call({ project: 'app', confirm: true })).content[0].text, /^Forgot App\./);
+  assert.deepEqual(posts.map((x) => x[0]), ['/api/projects/app/forget']);
+  const me = await call({ project: 'oberth', confirm: true });
+  assert.equal(me.isError, true);
+  assert.match(me.content[0].text, /can't forget itself/);
+  assert.equal((await call({})).isError, true);
+  assert.equal(posts.length, 1);
+  const ro = createMcp(ctx(api), '1', () => {}, { readOnly: true });
+  const { result }: any = await ro(rpc(2, 'tools/list'));
+  assert.ok(!result.tools.some((t: any) => t.name === 'forget'));
 });
 
 test('a tool answers as text; failures come back as the tool result with isError, not as protocol errors', async () => {

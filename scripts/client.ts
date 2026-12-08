@@ -444,6 +444,46 @@ export async function stop(ctx: Ctx, arg?: string): Promise<string> {
   return `Stopped ${p.name}.`;
 }
 
+// ---------- forget ----------
+
+const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const tildeOf = (dir: string): string => (dir.startsWith(homedir() + '/') ? `~${dir.slice(homedir().length)}` : dir);
+
+/** What Forget removes for a project, said as the dashboard says it, ending with the warning that it can't be undone. */
+export function forgetWarning(p: { name: string; status?: string }, f: any, stateDir = config.stateDir): string {
+  const items = [
+    (p.status === 'running' || p.status === 'starting') && 'Its dev server is stopped first.',
+    f.about && 'Its About: the description, status and Next the owner wrote.',
+    f.asks && `${n(f.asks, 'ask')} waiting for the owner.`,
+    f.ideas && `${n(f.ideas, 'idea')} for it.`,
+    f.events && `Its history: ${n(f.events, 'event')} behind the Logbook, Recap and Where you left off.`,
+    f.logs && `${n(f.logs, 'log file')} of its dev server and scripts.`,
+    f.settings && 'Its name, live site and port in config.json.',
+    f.pinnedOrHidden && 'Its place among pinned or hidden projects.',
+  ].filter(Boolean) as string[];
+  return [
+    `Forgetting ${p.name} removes everything Oberth keeps about it, as if it had never been added:`,
+    ...(items.length ? items.map((t) => `  - ${t}`) : ['  (nothing yet beyond the listing)']),
+    `Its folder, ${f.folder}, stays as it is, and nothing inside it changes. Oberth leaves it out from now on through "exclude" in config.json; taking it out of there lists it again, as new.`,
+    `This can't be undone. Only a backup of ${tildeOf(stateDir)} brings back what is listed above.`,
+  ].join('\n');
+}
+
+/** A project's Forget, checked first: whether it can be forgotten here, and the warning to show before it is. */
+export async function forgetCheck(ctx: Ctx, arg: string): Promise<{ p: any; warning: string }> {
+  const p = await resolveProject(ctx, arg);
+  const f = await ctx.api.get(`/api/projects/${enc(p.id)}/forget`);
+  if (!f.available) throw new OberthError(p.self ? "Oberth can't forget itself." : `Oberth can't forget ${p.name} here: config.json can't be saved.`, 1);
+  return { p, warning: forgetWarning(p, f) };
+}
+
+/** Forgets a project for good: stops it, removes what Oberth keeps about it, and leaves its folder out. */
+export async function forget(ctx: Ctx, arg: string): Promise<string> {
+  const { p } = await forgetCheck(ctx, arg);
+  await ctx.api.post(`/api/projects/${enc(p.id)}/forget`, {});
+  return `Forgot ${p.name}. Its folder stays as it was; Oberth leaves it out from now on.`;
+}
+
 /** The dev server's latest output, without colour codes, after the error groups Oberth counted in it. */
 export async function output(ctx: Ctx, arg: string | undefined, lines = 60, previous = false): Promise<string> {
   const p = await resolveProject(ctx, arg);

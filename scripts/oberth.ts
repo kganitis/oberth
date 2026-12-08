@@ -17,6 +17,7 @@
 //   oberth launch [id|path] [--open]
 //   oberth stop   [id|path]
 //   oberth output [id|path] [--lines N] [--previous]   (log is an older name for it)
+//   oberth forget <id|path> [--yes]   removes a project from Oberth for good; says what goes and asks first (the folder stays)
 //   oberth setup                 installs the rest after brew install (or reinstalls from a clone, as scripts/install.sh)
 //   oberth doctor                checks Oberth itself: the service, Node, config.json, the menu bar app, the Claude sources
 //   oberth report [--print]      opens a GitHub bug report filled in from doctor, for you to read and submit
@@ -25,6 +26,7 @@
 // Claude sessions get the same as tools from the MCP server, scripts/mcp.ts.
 import { execFile, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
 import { doctorFailed } from '../service/doctor.ts';
 import * as ops from './client.ts';
 
@@ -32,7 +34,7 @@ const ctx: ops.Ctx = { api: ops.httpApi(), cwd: process.cwd(), sessionId: proces
 
 function fail(msg: string, code = 2): never { console.error(msg); process.exit(code); }
 
-const BOOLEAN = ['not-released', 'open', 'here', 'open-port', 'no-open-port', 'previous', 'print'];
+const BOOLEAN = ['not-released', 'open', 'here', 'open-port', 'no-open-port', 'previous', 'print', 'yes'];
 function flags(args: string[], allowed: string[]): { pos: string[]; opts: Record<string, string | true> } {
   const pos: string[] = [];
   const opts: Record<string, string | true> = {};
@@ -110,6 +112,22 @@ async function run(cmd: string | undefined, rest: string[]): Promise<string | un
     case 'log': { // log: its name until 2026-11-13, kept so old habits and notes still work
       const { pos, opts } = flags(rest, ['lines', 'previous']);
       return ops.output(ctx, pos[0], opts.lines ? Number(opts.lines) : undefined, opts.previous === true);
+    }
+    case 'forget': {
+      const { pos, opts } = flags(rest, ['yes']);
+      // never the current folder by default: what to forget is always named
+      if (!pos[0]) fail('Name the project to forget: oberth forget <id|path>');
+      const { p, warning } = await ops.forgetCheck(ctx, pos[0]);
+      console.log(warning);
+      if (opts.yes !== true) {
+        if (!process.stdin.isTTY) fail(`\nNothing was removed. To forget ${p.name}, run: oberth forget ${p.id} --yes`, 1);
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        // Ctrl+D or Ctrl+C keeps it too
+        const answer = await rl.question(`\nType ${p.id} to forget it, or press Enter to keep it: `).catch(() => '');
+        rl.close();
+        if (answer.trim() !== p.id) return 'Nothing was removed.';
+      }
+      return ops.forget(ctx, p.id);
     }
     case 'setup': {
       // a Homebrew install: the menu bar app, the MCP registration and brew services; a clone: the same as install.sh

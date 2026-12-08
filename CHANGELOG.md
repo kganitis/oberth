@@ -7,7 +7,7 @@ Notable changes to Oberth. The format follows [Keep a Changelog](https://keepach
 ### Added
 
 - Drop an idea from a project's Overview tab, with Undo. Dropped ideas can still be restored from Ideas.
-- Forget a project (its Settings tab, or ⌘K): Oberth stops it and removes everything it keeps about it (About, asks, ideas, history, logs, its config.json entry), and adds its folder to `exclude` in config.json. The folder itself is not touched. It can't be undone, so the dashboard says what will go first.
+- Forget a project (its Settings tab, or ⌘K): Oberth stops it and removes everything it keeps about it (About, asks, ideas, history, logs, its config.json entry), and adds its folder to `exclude` in config.json. The folder itself is not touched. It can't be undone, so the dashboard says what will go first. The CLI has it as `oberth forget <project>`, which asks you to type the project's id (or takes `--yes`), and agents have the `forget` MCP tool, which shows the warning and removes nothing until it is called again with `confirm`.
 
 ### Changed
 
