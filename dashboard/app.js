@@ -1469,7 +1469,7 @@ function drawPalette() {
   palIndex = Math.min(palIndex, Math.max(0, palHits.length - 1));
   $('#pal-res').innerHTML = palHits.map((c, i) => {
     const name = c.p?.name ?? c.recallProject;
-    const icon = c.p ? `<img src="${iconSrc(c.p)}" alt="">` : c.recallProject ? '<img src="/logo.svg" alt="">' : '<span></span>';
+    const icon = c.p ? `<img src="${iconSrc(c.p)}" alt="">` : c.recallProject ? OMARK() : '<span></span>';
     const keys = scoped && i < 3 ? `<span class="pk">${[['↵'], ['⌘', '↵'], ['⌥', '↵']][i].map((k) => `<kbd>${k}</kbd>`).join('')}</span>` : '';
     return `<li class="${i === palIndex ? 'on' : ''}" data-pal="${i}">${icon}<span>${name && !scoped ? `${esc(name)} <span class="sep">—</span> ` : ''}<b>${esc(c.label)}</b>${c.snip ? `<span class="snip">${esc(c.snip)}</span>` : ''}</span><span class="k">${esc(c.hint || '')}${keys}</span></li>`;
   }).join('') || `<li class="none"><span></span><span>${recall.note === 'Searching…' ? 'Searching…' : 'No match'}</span><span></span></li>`;
@@ -1518,6 +1518,10 @@ function updateLaunchToast() {
   } else if (st === 'installing') $('#toast .tx').innerHTML = `Installing packages for <b>${esc(p.name)}</b>…`;
   else if (st === 'stopped' || st === 'stopping') { launchWatch = null; $('#toast')?.remove(); }
 }
+
+// Oberth's small mark, inline so it takes the text colour: an <img> of logo.svg can't follow the page's
+// theme in every browser (WebKit renders its dark-mode rule as light, leaving only the dot on a dark page)
+const OMARK = (cls = '') => `<svg class="omark ${cls}" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16a14 14 0 1 0 28 0a14 14 0 1 0 -28 0zM9.52 18.12a8.6 8.6 0 1 0 17.2 0a8.6 8.6 0 1 0 -17.2 0z"/><circle cx="20.67" cy="20.67" r="3.4" fill="#2fb344"/></svg>`;
 
 // ---------- the tab's icon: the logo's dot in Oberth's state ----------
 

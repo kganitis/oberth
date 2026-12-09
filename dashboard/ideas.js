@@ -15,7 +15,7 @@ const allIdeas = () => (ideas ? [...ideas.newProjects, ...ideas.forProjects, ...
 function ideaTarget(id) {
   const p = projects.find((x) => x.id === id);
   if (p) return { id, name: p.name, icon: iconSrc(p), project: true };
-  if (id === 'oberth') return { id, name: 'Oberth', icon: '/logo.svg', project: false };
+  if (id === 'oberth') return { id, name: 'Oberth', icon: '', mark: true, project: false };
 }
 /** Oberth as an idea target of its own, only when its folder isn't one of the listed projects. */
 const selfTarget = () => (projects.some((p) => p.self || p.id === 'oberth') ? [] : [['oberth', 'Oberth']]);
@@ -57,7 +57,7 @@ function ideaRow(i, kind) {
   const t = i.projectId && ideaTarget(i.projectId);
   const open = openIdea === i.id && kind === 'open';
   const icon = i.projectId
-    ? (t ? `<img class="iico" src="${t.icon}" alt="">` : '<span class="iico gone">?</span>')
+    ? (t ? (t.mark ? OMARK('iico') : `<img class="iico" src="${t.icon}" alt="">`) : '<span class="iico gone">?</span>')
     : `<span class="ibulb${kind === 'open' ? '' : ' dim'}">${kind === 'dropped' ? '–' : kind === 'done' ? '✓' : BULB}</span>`;
   const first = i.notes[0];
   const meta = [
