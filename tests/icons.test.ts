@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeTree } from './fixtures/tree.ts';
-import { resolveIcon, readIcon } from '../service/icons.ts';
+import { resolveIcon, readIcon, withScheme } from '../service/icons.ts';
 import type { Project } from '../service/types.ts';
 
 const P = (dir: string, id = 'p', name = 'Tune Picker') => ({ id, dir, name }) as Project;
@@ -100,4 +100,19 @@ test("Oberth's own row shows its everyday mark, over the letter; your own icon s
   assert.equal(readIcon(icon).mime, 'image/svg+xml');
   const mine = makeTree({ 'oberth.svg': '<svg>mine</svg>' });
   assert.deepEqual(resolveIcon(me, mine), { type: 'bundled', path: join(mine, 'oberth.svg') });
+});
+
+test('withScheme settles an SVG\'s colour scheme, and leaves anything else alone', () => {
+  const svg = Buffer.from('<svg><style>.o{fill:#111}@media (prefers-color-scheme:dark){.o{fill:#eee}}@media ( prefers-color-scheme : Light ){.l{}}</style></svg>');
+  const dark = withScheme(svg, 'image/svg+xml', 'dark').toString();
+  assert.match(dark, /@media \(min-width:0px\)\{\.o\{fill:#eee\}\}/);
+  assert.match(dark, /@media \(max-width:0px\)\{\.l\{\}\}/);
+  assert.doesNotMatch(dark, /prefers-color-scheme/);
+  const light = withScheme(svg, 'image/svg+xml', 'light').toString();
+  assert.match(light, /@media \(max-width:0px\)\{\.o\{fill:#eee\}\}/);
+  assert.match(light, /@media \(min-width:0px\)\{\.l\{\}\}/);
+  const plain = Buffer.from('<svg/>');
+  assert.equal(withScheme(plain, 'image/svg+xml', 'dark'), plain);
+  const png = Buffer.from('(prefers-color-scheme: dark)');
+  assert.equal(withScheme(png, 'image/png', 'dark'), png);
 });

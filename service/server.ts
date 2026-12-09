@@ -20,7 +20,7 @@ import { findHolder, portInUse, type Conflict } from './conflicts.ts';
 import type { Effects } from './effects.ts';
 import { gitDetail, gitFacts, gitInfo } from './gitinfo.ts';
 import { buildRecap, resumeBrief } from './recap.ts';
-import { readIcon, resolveIcon } from './icons.ts';
+import { isScheme, readIcon, resolveIcon, withScheme } from './icons.ts';
 import { liveUrl, repoUrl } from './live.ts';
 import { linksOf as projectLinks } from './links.ts';
 import type { LiveChecker } from './livecheck.ts';
@@ -624,7 +624,12 @@ export function createApp(deps: AppDeps) {
       if (path === '/api/ui') return json(res, { version: uiVersion() });
       // still no script and no token: only the sidebar is put in
       if (path === '/about') return send(res, 200, await withSidebar(readFileSync(join(deps.dashboardDir, 'about.html'), 'utf8'), 'about'), 'text/html; charset=utf-8');
-      if (STATIC[path]) return send(res, 200, readFileSync(join(deps.dashboardDir, path.slice(1))), STATIC[path]);
+      // an image asked for in one colour scheme (?scheme=dark or light) has that scheme written into it (withScheme)
+      const scheme = url.searchParams.get('scheme');
+      if (STATIC[path]) {
+        const body = readFileSync(join(deps.dashboardDir, path.slice(1)));
+        return send(res, 200, isScheme(scheme) ? withScheme(body, STATIC[path], scheme) : body, STATIC[path]);
+      }
       if (path === '/api/projects') return json(res, await views(url.searchParams.get('live') === '1'));
       if (path === '/api/activity') {
         // this route needs no token, so session titles stay out of it
@@ -687,7 +692,7 @@ export function createApp(deps: AppDeps) {
       }
       if (parts[0] === 'api' && parts[1] === 'icon' && parts.length === 3) {
         const icon = readIcon(resolveIcon(find(parts[2]), deps.iconsDir));
-        return send(res, 200, icon.body, icon.mime);
+        return send(res, 200, isScheme(scheme) ? withScheme(icon.body, icon.mime, scheme) : icon.body, icon.mime);
       }
       if (parts[0] === 'api' && parts[1] === 'projects' && parts.length === 4) {
         const p = find(parts[2]);

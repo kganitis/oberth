@@ -1,5 +1,16 @@
 // The sidebar's footer, the keyboard shortcuts sheet and the go-to keys, on every page that has a script (the About
 // page has none: its footer shows only the version and the links). Kept apart from app.js so the Logbook has them too.
+
+// Project icons and Oberth's mark are asked for in the page's colour scheme, which the service writes into the SVG,
+// and asked for again when the scheme changes: an <img> can't be trusted to follow it by itself (WebKit often draws
+// an icon's light colours on a dark page). Shared with app.js and logbook.js.
+const SCHEME = matchMedia('(prefers-color-scheme: dark)');
+const schemeName = () => (SCHEME.matches ? 'dark' : 'light');
+const withScheme = (src) => `${src}${src.includes('?') ? '&' : '?'}scheme=${schemeName()}`;
+SCHEME.addEventListener('change', () => {
+  for (const img of document.querySelectorAll('img[src*="scheme="]')) img.src = img.src.replace(/scheme=(dark|light)/, `scheme=${schemeName()}`);
+});
+
 (() => {
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

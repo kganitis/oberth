@@ -60,6 +60,22 @@ export function resolveIcon(p: Project, iconsDirs: string | string[]): IconSourc
   };
 }
 
+export type Scheme = 'dark' | 'light';
+export const isScheme = (s: string | null): s is Scheme => s === 'dark' || s === 'light';
+
+/**
+ * An SVG with its colour scheme settled: each (prefers-color-scheme: …) in its styles becomes a condition that is
+ * always true or always false for an image. An <img> can't be trusted to evaluate the scheme itself: WebKit
+ * often draws such an image in its light colours on a dark page. Anything that isn't an SVG comes back as it was.
+ */
+export function withScheme(body: Buffer, mime: string, scheme: Scheme): Buffer {
+  if (mime !== 'image/svg+xml') return body;
+  const svg = body.toString('utf8');
+  if (!/prefers-color-scheme/i.test(svg)) return body;
+  return Buffer.from(svg.replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi, (_, s: string) =>
+    (s.toLowerCase() === scheme ? '(min-width:0px)' : '(max-width:0px)')));
+}
+
 export function readIcon(icon: IconSource): { mime: string; body: Buffer } {
   if (icon.type === 'letter') return { mime: 'image/svg+xml', body: Buffer.from(icon.svg) };
   if (icon.type === 'bundled') return { mime: 'image/svg+xml', body: readFileSync(icon.path) };

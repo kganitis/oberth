@@ -314,7 +314,7 @@ function iconButtons(p) {
   ].join('')}</div>`;
 }
 
-const iconSrc = (p) => `/api/icon/${enc(p.id)}?v=${Date.now() >> 14}`;
+const iconSrc = (p) => withScheme(`/api/icon/${enc(p.id)}?v=${Date.now() >> 14}`);
 
 /** A launch that failed on a taken port: who holds it, and a fix when Oberth may stop the holder. */
 function conflictBox(p) {
@@ -1527,16 +1527,15 @@ const OMARK = (cls = '') => `<svg class="omark ${cls}" viewBox="0 0 32 32" aria-
 
 let favState = '';
 // the mark in the text colour of the theme, as logo.svg has it
-const darkScheme = matchMedia('(prefers-color-scheme: dark)');
-darkScheme.addEventListener('change', () => { favState = ''; setFavicon(); });
+SCHEME.addEventListener('change', () => { favState = ''; setFavicon(); });
 function setFavicon() {
   const st = agenda.needs.length ? 'needs' : projects.some((p) => statusOf(p) === 'failed' && !p.hidden) ? 'failed' : projects.some((p) => statusOf(p) === 'running') ? 'live' : 'calm';
-  const key = `${st}:${darkScheme.matches ? 'dark' : 'light'}`;
+  const key = `${st}:${schemeName()}`;
   if (key === favState) return;
   favState = key;
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d');
-  g.fillStyle = darkScheme.matches ? '#ececee' : '#16171a'; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.arc(38, 38, 17, 0, Math.PI * 2, true); g.fill('evenodd');
+  g.fillStyle = SCHEME.matches ? '#ececee' : '#16171a'; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.arc(38, 38, 17, 0, Math.PI * 2, true); g.fill('evenodd');
   g.fillStyle = { needs: '#f0791a', failed: '#e5483b', live: '#2fb344', calm: '#2fb344' }[st];
   g.beginPath(); g.arc(41.3, 41.3, st === 'calm' ? 7 : 12, 0, Math.PI * 2); g.fill();
   const link = document.querySelector('link[rel="icon"]');

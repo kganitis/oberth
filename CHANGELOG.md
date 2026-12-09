@@ -14,6 +14,10 @@ Notable changes to Oberth. The format follows [Keep a Changelog](https://keepach
 - The small Oberth mark (the tab icon, the folded sidebar, Oberth's ideas) is drawn in the text colour of the theme, near-black in light and near-white in dark, instead of one mid grey that was faint in both.
 - The sidebar's footer shows the dev servers' memory as a readout ("Memory 155 MB"). Clicking it lists each running server with its port, process group, processes, CPU, memory and uptime; a project's name there opens it.
 
+### Fixed
+
+- Project icons that change colour with the theme (an SVG with a dark-mode style, Oberth's own mark among them) showed their light colours on a dark page in Safari, leaving Oberth's mark as a bare green dot. The dashboard now asks for each icon in its current theme and swaps them when the theme changes.
+
 ## [0.10.0] - 2026-12-07
 
 ### Added

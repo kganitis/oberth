@@ -37,7 +37,7 @@ const TOKEN = 'a'.repeat(64);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 5000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error('timeout'); await sleep(50); } };
 
-function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean>; saveProjectConfig?: (id: string, patch: SettingsPatch) => void; forgetInConfig?: (id: string, folder: string) => void; ui?: AppDeps['ui'] } = {}) {
+function setup(opts: { iconsDir?: string; listeners?: (dir: string) => Listener[]; projects?: Project[]; sources?: (dir: string) => Partial<AgendaSources>; pathEnv?: string; devRoot?: string; proxy?: boolean; defaults?: Defaults; outside?: { facts(id: string): unknown; openable(url: string): boolean }; dashboardDir?: string; noAssistant?: boolean; modules?: Record<string, boolean>; saveProjectConfig?: (id: string, patch: SettingsPatch) => void; forgetInConfig?: (id: string, folder: string) => void; ui?: AppDeps['ui'] } = {}) {
   const dir = makeTree({ 'a.txt': '' });
   const projects: Project[] = opts.projects ?? [
     { id: 'app', relPath: 'app', dir, name: 'App', kind: 'app', starter: { type: 'override', argv: [process.execPath, FAKE] }, scripts: { test: 'x', typecheck: 'x', slow: 'x', dev: 'x', predev: 'x' }, needsInstall: false },
@@ -55,7 +55,7 @@ function setup(opts: { listeners?: (dir: string) => Listener[]; projects?: Proje
   const activity = new ActivityLog(stateDir);
   app = createApp({
     projects: () => projects, runner, scripts, token: TOKEN, stateDir, defaults: opts.defaults ?? {}, saveProjectConfig: opts.saveProjectConfig, forgetInConfig: opts.forgetInConfig,
-    iconsDir: makeTree({ 'app.svg': '<svg>app</svg>' }),
+    iconsDir: opts.iconsDir ?? makeTree({ 'app.svg': '<svg>app</svg>' }),
     dashboardDir: opts.dashboardDir ?? makeTree({ 'index.html': '<html><head><title>x</title></head><body></body></html>', 'app.js': '', 'logbook.html': '<html><head><title>l</title></head><body>logbook page</body></html>', 'logbook.js': '', 'style.css': '', 'logo.svg': '<svg/>', 'emblem.svg': '<svg/>', 'about.html': '<html>about page</html>' }),
     listeners: async () => opts.listeners?.(dir) ?? [],
     effects: { openUrl: (u) => opened.push(u), openAssistant: (d) => claude.push(d), openSession: (id) => claude.push(`session ${id}`), openBackground: (id, cwd) => claude.push(`attach ${id} in ${cwd}`), openNewSession: (d, q) => claude.push(`new ${d} :: ${q}`), openInEditor: (d) => editor.push(`code ${d}`), openFile: (f, l) => editor.push(`file ${f}:${l}`), revealInFinder: (d) => editor.push(`finder ${d}`), revealFile: (f) => editor.push(`reveal ${f}`), lanIp: () => '192.168.1.24' },
@@ -242,6 +242,20 @@ test('the logo is served as SVG without a token', async () => {
   const r = await s.call('GET', '/logo.svg');
   assert.equal(r.status, 200);
   assert.match(r.body, /<svg/);
+});
+
+test('an icon or the logo asked for in a colour scheme has it written in', async () => {
+  const svg = '<svg><style>@media (prefers-color-scheme: dark){.o{fill:#eee}}</style></svg>';
+  const s = setup({
+    iconsDir: makeTree({ 'app.svg': svg }),
+    dashboardDir: makeTree({ 'index.html': '<html></html>', 'logo.svg': svg }),
+  });
+  for (const path of ['/api/icon/app', '/logo.svg']) {
+    assert.match((await s.call('GET', `${path}?scheme=dark`)).body, /@media \(min-width:0px\)/, path);
+    assert.match((await s.call('GET', `${path}?scheme=light`)).body, /@media \(max-width:0px\)/, path);
+    assert.equal((await s.call('GET', path)).body, svg, `${path}: as it is without a scheme`);
+    assert.equal((await s.call('GET', `${path}?scheme=sepia`)).body, svg, `${path}: an unknown scheme is ignored`);
+  }
 });
 
 test('the dashboard\'s font is served as WOFF2 without a token', async () => {

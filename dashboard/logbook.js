@@ -40,7 +40,7 @@ function dayColumn(d, peak, today) {
 
 function projectRow(p, peak) {
   const counts = [p.turns && plural(p.turns, 'turn'), p.commits && plural(p.commits, 'commit'), p.launches && plural(p.launches, 'launch').replace('launchs', 'launches')].filter(Boolean).join(', ');
-  const icon = p.icon ? `<img src="${esc(p.icon)}" alt="">` : `<span class="badge">${esc(p.name.slice(0, 1).toUpperCase())}</span>`;
+  const icon = p.icon ? `<img src="${esc(withScheme(p.icon))}" alt="">` : `<span class="badge">${esc(p.name.slice(0, 1).toUpperCase())}</span>`;
   const head = `${icon}<span class="who"><span class="t">${esc(p.name)}</span><span class="p">${esc(counts)}</span></span>
     <span class="track"><span class="fill" style="width:${peak && amount(p) ? `max(${(amount(p) / peak) * 100}%, 3px)` : '0'}"></span></span>
     <span class="time">${esc(amountText(p))}</span>
