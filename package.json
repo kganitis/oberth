@@ -24,6 +24,7 @@
     "typecheck": "tsc --noEmit",
     "start": "node service/main.ts",
     "demo": "node scripts/demo.ts",
+    "screenshots": "node scripts/screenshots.ts",
     "install-agent": "bash scripts/install.sh",
     "scrub-check": "bash scripts/scrub-check.sh"
   },
