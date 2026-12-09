@@ -10,7 +10,7 @@ Start and stop dev servers, see what is running and what is waiting for you, and
 <a href="LICENSE"><img src="https://img.shields.io/github/license/kganitis/oberth" alt="MIT license"></a>
 </p>
 
-<p align="center"><img src="docs/screenshots/dashboard.png" alt="The Oberth dashboard: projects grouped by kind, two running, an ask from an agent under Needs you" width="900"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png"><img src="docs/screenshots/dashboard-light.png" alt="The Oberth dashboard: projects grouped by kind, two running, an ask from an agent under Needs you" width="900"></picture></p>
 
 If you keep a folder full of side projects, you know the routine: which one was I on, how does this one start, which port did it take, what did I leave half done. Oberth answers that from one page on `127.0.0.1` and a menu bar item, and gives your coding agents the same view through a CLI and an MCP server.
 
@@ -44,8 +44,8 @@ To look around first, `npm run demo` in a clone runs Oberth over made-up project
 
 <table>
 <tr>
-<td><img src="docs/screenshots/drawer.png" alt="A project's drawer open beside the project list, on its Overview tab"></td>
-<td><img src="docs/screenshots/logbook.png" alt="The Logbook: this week's commits and launches by day and by project"></td>
+<td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/drawer-dark.png"><img src="docs/screenshots/drawer-light.png" alt="A project's drawer open beside the project list, on its Overview tab"></picture></td>
+<td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/logbook-dark.png"><img src="docs/screenshots/logbook-light.png" alt="The Logbook: a week in review, then the week's commits by day and by project"></picture></td>
 </tr>
 </table>
 
