@@ -62,6 +62,33 @@ test('never listens → failed after readyTimeoutMs', async () => {
   await until(() => !alive(pid!));
 });
 
+test('a slow start that keeps printing is not cut off by readyTimeoutMs', async () => {
+  const { r, ready } = mk({ readyTimeoutMs: 1500 });
+  r.start('a', plan({ DELAY: '4000', TICK: '150' }), 'local');
+  await until(() => r.state('a').status !== 'starting', 8000);
+  assert.equal(r.state('a').status, 'running');
+  assert.equal(ready.length, 1);
+  await r.stop('a');
+});
+
+test('output that never ends in a page fails at readyMaxMs; quiet after output fails readyTimeoutMs later', async () => {
+  const { r } = mk({ readyTimeoutMs: 600, readyMaxMs: 1800 });
+  const t0 = Date.now();
+  r.start('a', plan({ NOLISTEN: '1', TICK: '150' }), 'local');
+  await sleep(1200);
+  assert.equal(r.state('a').status, 'starting');
+  await until(() => r.state('a').status === 'failed', 3000);
+  assert.ok(Date.now() - t0 >= 1700);
+  assert.match(r.state('a').error ?? '', /^not ready after 2s$/);
+  await r.stop('a');
+  // prints for a while, then goes quiet without serving
+  const { r: r2 } = mk({ readyTimeoutMs: 1000 });
+  r2.start('b', { ...plan(), steps: [{ argv: [node, '-e', 'const t=setInterval(()=>console.log("x"),100);setTimeout(()=>clearInterval(t),1500);setInterval(()=>{},1000)'] }] }, 'local');
+  await until(() => r2.state('b').status === 'failed', 5000);
+  assert.match(r2.state('b').error ?? '', /^not ready after \ds, with no output for the last 1s$/);
+  await r2.stop('b');
+});
+
 test('multi-step plan: steps in order, installing status during npm install', async () => {
   const { r } = mk();
   const p = plan({}, { steps: [{ argv: [node, '-e', 'setTimeout(()=>{},400)'], label: 'install' }, { argv: [node, FAKE] }] });

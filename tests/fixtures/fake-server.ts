@@ -9,6 +9,7 @@
 //   HTML     answer with Content-Type text/html (default text/plain)
 //   IGNORE_TERM  ignore SIGTERM
 //   CHILD    spawn a long-lived child in the same group and print 'child <pid>'
+//   TICK     print a progress line every TICK ms until listening (a build that keeps printing), or forever with NOLISTEN
 //   HANG_FILE  while this file exists, take requests but never answer them (a hung server that is still alive)
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -26,9 +27,11 @@ if (process.env.PRE_SERVER) {
     console.log(`api on http://127.0.0.1:${(pre.address() as { port: number }).port}`);
   });
 }
+const tick = process.env.TICK ? setInterval(() => console.log('building…'), Number(process.env.TICK)) : undefined;
 if (process.env.NOLISTEN) { console.log(banner.replace('{port}', '1')); setInterval(() => {}, 1000); }
 else setTimeout(() => {
   const s = createServer((_q, r) => { if (process.env.HANG_FILE && existsSync(process.env.HANG_FILE)) return; r.setHeader('Content-Type', process.env.HTML ? 'text/html' : 'text/plain'); r.end('ok'); }).listen(Number(process.env.PORT ?? 0), '127.0.0.1', () => {
+    clearInterval(tick);
     const port = (s.address() as { port: number }).port;
     if (!process.env.SILENT) console.log(banner.replace('{port}', String(port)));
   });

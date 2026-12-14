@@ -15,7 +15,13 @@ export interface RunnerOptions {
   onReady: (id: string, url: string) => void;
   /** every settled change: running, failed (with the status it failed from), stopped */
   onStatus?: (id: string, state: RunState, from: RunStatus) => void;
+  /**
+   * How long a starting server may go without printing anything before the launch fails. Output resets it, so a
+   * Docker build or image pull that keeps printing may take longer, up to readyMaxMs in all.
+   */
   readyTimeoutMs?: number;
+  /** The longest a server may take to become ready, however much it prints. */
+  readyMaxMs?: number;
   windowGraceMs?: number;
   /** How long a bare (unlabelled) URL waits for a labelled one before it is used. */
   weakGraceMs?: number;
@@ -57,7 +63,7 @@ export class Runner {
   private opts: Required<RunnerOptions>;
 
   constructor(opts: RunnerOptions) {
-    this.opts = { onStatus: () => {}, readyTimeoutMs: 60_000, windowGraceMs: 3000, weakGraceMs: 3000, portFallbackMs: 5000, watchMs: 60_000, watchTimeoutMs: 10_000, watchMisses: 3, listeners: listListeners, ensureDocker: (env, write, cancelled) => ensureDocker(env, write, cancelled), ...opts };
+    this.opts = { onStatus: () => {}, readyTimeoutMs: 60_000, readyMaxMs: 10 * 60_000, windowGraceMs: 3000, weakGraceMs: 3000, portFallbackMs: 5000, watchMs: 60_000, watchTimeoutMs: 10_000, watchMisses: 3, listeners: listListeners, ensureDocker: (env, write, cancelled) => ensureDocker(env, write, cancelled), ...opts };
     mkdirSync(opts.logDir, { recursive: true });
   }
 
@@ -162,6 +168,8 @@ export class Runner {
     run.exited = new Promise((r) => child.once('close', () => r()));
     let output = '';
     let chosen = false;
+    const begun = Date.now();
+    let lastOutput = begun;
     let weakTimer: NodeJS.Timeout | undefined;
     const choose = (url: string) => { chosen = true; clearTimeout(weakTimer); void this.awaitReady(run, url); };
     if (last && plan.localUrl && !plan.window) choose(plan.localUrl);
@@ -178,6 +186,7 @@ export class Runner {
     }
     const onData = (b: Buffer) => {
       log.write(b);
+      lastOutput = Date.now();
       if (last) run.errors.feed(b.toString());
       if (!last || plan.window || chosen) return;
       output = (output + b.toString()).slice(-65536);
@@ -206,9 +215,20 @@ export class Runner {
         this.opts.onStatus(run.state.id, run.state, 'starting');
       }, this.opts.windowGraceMs));
     } else {
-      run.timers.push(setTimeout(() => {
-        if (run.state.status === 'starting') this.fail(run, `not ready after ${Math.round(this.opts.readyTimeoutMs / 1000)}s`);
-      }, this.opts.readyTimeoutMs));
+      // Fails after readyTimeoutMs without output, or readyMaxMs in all: a build that keeps printing is still working.
+      const { readyTimeoutMs: quiet, readyMaxMs: max } = this.opts;
+      const secs = (ms: number) => `${Math.round(ms / 1000)}s`;
+      const check = () => {
+        if (run.state.status !== 'starting' || run.stopping || run.child !== child) return;
+        const now = Date.now();
+        if (now - begun >= max) { this.fail(run, `not ready after ${secs(max)}`); return; }
+        if (now - lastOutput >= quiet) {
+          this.fail(run, now - begun - quiet < 1000 ? `not ready after ${secs(quiet)}` : `not ready after ${secs(now - begun)}, with no output for the last ${secs(quiet)}`);
+          return;
+        }
+        run.timers.push(setTimeout(check, Math.min(lastOutput + quiet, begun + max) - now));
+      };
+      run.timers.push(setTimeout(check, Math.min(quiet, max)));
     }
   }
 

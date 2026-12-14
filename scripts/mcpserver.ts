@@ -107,7 +107,7 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'launch', title: 'Launch a dev server', annotations: { ...WRITE, idempotentHint: true },
-      description: "Starts the project's dev server the way the owner's console does (dependencies installed first if missing or out of date, with npm, pnpm, yarn or bun as the project uses) and waits until it serves a page, up to 3 minutes. Returns its URL, or why it failed with the end of its log; anything Oberth sees beforehand that would make it fail (the wrong Node version, a missing tool, Python packages missing from its venv, a taken port) comes first. Doesn't open the browser unless open is true. Already running: returns its URL.",
+      description: "Starts the project's dev server the way the owner's console does (dependencies installed first if missing or out of date, with npm, pnpm, yarn or bun as the project uses) and waits until it serves a page; a start fails after a minute without new output, or 10 minutes in all. Returns its URL, or why it failed with the end of its log; anything Oberth sees beforehand that would make it fail (the wrong Node version, a missing tool, Python packages missing from its venv, a taken port) comes first. Doesn't open the browser unless open is true. Already running: returns its URL.",
       inputSchema: { type: 'object', properties: { project, open: { type: 'boolean', description: "Open the page in the owner's browser too. Default false." } } },
       run: (a) => ops.launch(ctx, a.project, { open: a.open === true }),
     },
@@ -125,7 +125,7 @@ export function tools(ctx: ops.Ctx): Tool[] {
     },
     {
       name: 'check', title: 'Check the integration', annotations: WRITE,
-      description: "Checks that Oberth runs the project correctly: launches it without opening the browser, waits for a page (up to 3 minutes), checks the page answers, stops it again, and reports missing About fields. Run it on a new project or after changing how one runs.",
+      description: "Checks that Oberth runs the project correctly: launches it without opening the browser, waits for a page (as launch does), checks the page answers, stops it again, and reports missing About fields. Run it on a new project or after changing how one runs.",
       inputSchema: { type: 'object', properties: { project } },
       async run(a, say) {
         const lines: string[] = [];

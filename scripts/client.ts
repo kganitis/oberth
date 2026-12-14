@@ -352,12 +352,16 @@ export async function recap(ctx: Ctx, arg?: string): Promise<string> {
   return out.join('\n');
 }
 
+const WAIT_MS = 12 * 60_000;
 const settledNow = (p: any) => p.status === 'running' || p.status === 'failed' || p.foreign.length > 0;
 
-/** Polls until the launch is running or failed, up to 3 minutes (an npm install included). */
+/**
+ * Polls until the launch is running or failed. The service fails a start after a minute without output or 10 minutes
+ * in all (runner.ts); 12 minutes here leaves room for an install before it.
+ */
 async function waitSettled(ctx: Ctx, id: string, start: any): Promise<any> {
   let now = start;
-  for (let waited = 0; waited < 180_000; waited += 1000) {
+  for (let waited = 0; waited < WAIT_MS; waited += 1000) {
     now = (await ctx.api.get('/api/projects')).find((x: any) => x.id === id) ?? now;
     if (settledNow(now)) break;
     await (ctx.sleep ?? sleepMs)(1000);
@@ -400,7 +404,7 @@ export async function check(ctx: Ctx, arg: string | undefined, say: (line: strin
       const tail = await logTail(ctx, now.id, 25);
       if (tail) say(`\nLast lines of its log:\n${tail}\n`);
     } else if (now.status !== 'running' && !now.foreign.length) {
-      problems.push(`still "${now.status}" after 3 minutes: Oberth never saw a page URL or a listening port`);
+      problems.push(`still "${now.status}" after 12 minutes: Oberth never saw a page URL or a listening port`);
     } else if (p.kind === 'window') {
       say('Running as a window app (no page expected).');
     } else if (!url) {
@@ -432,7 +436,7 @@ export async function launch(ctx: Ctx, arg: string | undefined, opts: { open?: b
   const now = await waitSettled(ctx, p.id, p);
   if (now.status === 'failed') throw new OberthError(`${first}${p.name}: ${(await failureReport(ctx, now)).join('\n')}`, 1);
   if (now.foreign.length) return `${first}${p.name} is running, started outside Oberth${now.foreignUrl ? `, at ${whereAt(now, now.foreignUrl)}` : ''}.`;
-  if (now.status !== 'running') throw new OberthError(`${first}${p.name} is still "${now.status}" after 3 minutes. Read its output for why.`, 1);
+  if (now.status !== 'running') throw new OberthError(`${first}${p.name} is still "${now.status}" after 12 minutes. Read its output for why.`, 1);
   return first + (p.kind === 'window' ? `${p.name} is running as a window app.` : `${p.name} is running${now.url ? ` at ${whereAt(now, now.url)}` : ''}.`);
 }
 
