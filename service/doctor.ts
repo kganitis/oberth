@@ -16,6 +16,9 @@ export interface DoctorReport { version: string; node: string; macos: string; di
 /** 'unknown': Claude Code didn't answer in time, as on a Mac that is very busy. */
 export type McpState = 'registered' | 'missing' | 'no-claude' | 'unknown';
 
+/** 'slow': something listens on the port but didn't answer in time. */
+export type ServiceState = 'up' | 'slow' | 'down';
+
 export interface Probes {
   version?: string;
   /** installed with Homebrew: brew services runs it, and `oberth setup` does the rest */
@@ -38,7 +41,7 @@ export interface Probes {
   /** the launch agent install.sh writes: whether its plist exists, launchd has it, it runs, and the node it starts */
   agent(): Promise<{ plist: boolean; loaded: boolean; running: boolean; pid?: number; node?: string }>;
   nodeVersionAt(bin: string): Promise<string | null>;
-  serviceUp(): Promise<boolean>;
+  service(): Promise<ServiceState>;
   /** the command listening on a port, null when none */
   portHolder(port: number): Promise<string | null>;
   /** the token file's permission bits, null when missing */
@@ -70,14 +73,17 @@ export async function diagnose(p: Probes, facts?: ServiceFacts): Promise<DoctorR
   const add = (c: Check) => checks.push(c);
   const kick = p.brew ? 'brew services restart oberth' : `launchctl kickstart -k gui/$UID/${p.label}`;
   const install = p.brew ? 'oberth setup' : `bash ${tilde(p.repoDir, p.home)}/scripts/install.sh`;
-  const [up, agent, app, mcp, macos] = await Promise.all([p.serviceUp(), p.agent(), p.app(), p.mcp(), p.macos()]);
+  const [service, agent, app, mcp, macos] = await Promise.all([p.service(), p.agent(), p.app(), p.mcp(), p.macos()]);
 
   // the service and what keeps it running
-  if (up) add({ id: 'service', label: 'Service', state: 'ok', detail: `running on http://127.0.0.1:${p.port}/${agent.pid ? ` (pid ${agent.pid})` : ''}` });
+  const pid = agent.pid ? ` (pid ${agent.pid})` : '';
+  if (service === 'up') add({ id: 'service', label: 'Service', state: 'ok', detail: `running on http://127.0.0.1:${p.port}/${pid}` });
   else {
     const holder = await p.portHolder(p.port);
     add(holder && !/^node$/i.test(holder)
       ? { id: 'service', label: 'Service', state: 'fail', detail: `not answering: port ${p.port} is held by ${holder}`, fix: `set "port" in config.json to a free one, then run ${install}` }
+      : service === 'slow'
+      ? { id: 'service', label: 'Service', state: 'warn', detail: `slow to answer on port ${p.port}${pid}`, fix: `run oberth doctor again when the Mac is less busy; if it still says this, ${kick}` }
       : { id: 'service', label: 'Service', state: 'fail', detail: `not answering on port ${p.port}`, fix: `${kick}, then read ${tilde(p.serviceLog, p.home)} if it stops again` });
   }
   if (!agent.plist) add({ id: 'agent', label: 'Launch agent', state: 'fail', detail: `not installed (${p.label})`, fix: install });
@@ -96,7 +102,7 @@ export async function diagnose(p: Probes, facts?: ServiceFacts): Promise<DoctorR
   else if (p.configProblems.length) add({ id: 'config', label: 'config.json', state: 'warn', detail: p.configProblems.join('; '), fix: `fix ${tilde(p.configFile, p.home)}: each field with a problem uses its default meanwhile` });
   else add({ id: 'config', label: 'config.json', state: 'ok', detail: tilde(p.configFile, p.home) });
   const mode = p.tokenMode();
-  if (mode === null) add({ id: 'token', label: 'Token', state: up ? 'warn' : 'off', detail: 'no token file yet', ...(up ? { fix: kick } : {}) });
+  if (mode === null) add({ id: 'token', label: 'Token', state: service === 'down' ? 'off' : 'warn', detail: 'no token file yet', ...(service !== 'down' ? { fix: kick } : {}) });
   else if (mode & 0o077) add({ id: 'token', label: 'Token', state: 'warn', detail: 'readable by other users', fix: `chmod 600 "${tilde(p.stateDir, p.home)}/token"` });
 
   if (facts?.proxyOn) {
@@ -125,7 +131,7 @@ export async function diagnose(p: Probes, facts?: ServiceFacts): Promise<DoctorR
   if (h?.search) add({ id: 'search', label: 'Search index', state: h.search.ok ? 'ok' : 'warn', detail: h.search.ok ? 'up to date' : "can't open or update, so search matches one exact phrase", ...(h.search.ok ? {} : { fix: `${kick}; if it persists, delete the index in the state folder and restart` }) });
   if (h?.backup) add({ id: 'backup', label: 'Backup log', state: h.backup.ok ? 'ok' : 'warn', detail: h.backup.ok ? 'read' : "can't be read", ...(h.backup.ok ? {} : { fix: 'check "backup.log" in config.json' }) });
   if (h?.outside) add({ id: 'outside', label: 'Outside checks', state: h.outside.ok ? 'ok' : 'warn', detail: h.outside.ok ? 'GitHub, PyPI and live sites checked' : `failed: ${h.outside.error ?? 'unknown error'}` });
-  if (!facts && !up) add({ id: 'sources', label: 'Sources', state: 'off', detail: 'the Claude sources, search and outside checks are checked once the service runs' });
+  if (!facts && service !== 'up') add({ id: 'sources', label: 'Sources', state: 'off', detail: `the Claude sources, search and outside checks are checked once the service ${service === 'slow' ? 'answers' : 'runs'}` });
 
   add(p.has('rg') ? { id: 'rg', label: 'ripgrep', state: 'ok', detail: 'search across code' } : { id: 'rg', label: 'ripgrep', state: 'off', detail: 'not installed, so search skips code', fix: 'brew install ripgrep' });
   add(p.has('gh') ? { id: 'gh', label: 'GitHub CLI', state: 'ok', detail: 'stars and issues on released projects' } : { id: 'gh', label: 'GitHub CLI', state: 'off', detail: 'not installed, so released projects show no GitHub facts', fix: 'brew install gh && gh auth login' });
@@ -190,6 +196,12 @@ export function issueUrl(issues: string, r: DoctorReport, log: string[], home: s
 const run = (cmd: string, args: string[], timeout = 5000): Promise<{ ok: boolean; out: string; timedOut: boolean }> =>
   new Promise((done) => execFile(cmd, args, { timeout, encoding: 'utf8' }, (err, out) => done({ ok: !err, out: String(out ?? ''), timedOut: err?.killed === true })));
 
+/** Whether the service answers. Only running out of time counts as slow; a refused connection or an error is down. */
+export async function serviceState(port: number, timeout = 2000): Promise<ServiceState> {
+  try { return (await fetch(`http://127.0.0.1:${port}/api/status`, { signal: AbortSignal.timeout(timeout) })).ok ? 'up' : 'down'; }
+  catch (e) { return (e as Error)?.name === 'TimeoutError' ? 'slow' : 'down'; }
+}
+
 /** Whether Claude Code has Oberth's MCP server. Only its own answer counts as missing, not running out of time. */
 export async function mcpState(claude: string, timeout = 10_000): Promise<McpState> {
   const r = await run(claude, ['mcp', 'get', 'oberth'], timeout);
@@ -238,10 +250,7 @@ export function realProbes(o: RealProbeOpts): Probes {
       return { plist: true, loaded: printed.ok, running: printed.ok && /^\s*state = running/m.test(printed.out), ...(pid ? { pid } : {}), ...(node.ok && node.out.trim() ? { node: node.out.trim() } : {}) };
     },
     async nodeVersionAt(bin) { const r = await run(bin, ['--version']); return r.ok ? r.out.trim() : null; },
-    async serviceUp() {
-      if (o.inService) return true;
-      try { const r = await fetch(`http://127.0.0.1:${o.port}/api/status`, { signal: AbortSignal.timeout(2000) }); return r.ok; } catch { return false; }
-    },
+    service: async () => (o.inService ? 'up' : serviceState(o.port)),
     async portHolder(port) {
       const r = await run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fc']);
       return /^c(.+)$/m.exec(r.out)?.[1] ?? null;

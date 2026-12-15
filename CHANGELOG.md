@@ -18,6 +18,7 @@ Notable changes to Oberth. The format follows [Keep a Changelog](https://keepach
 
 - The menu bar no longer says "Oberth service not running" when the service is only slow, as on a very busy Mac. It says "Oberth is slow to answer" and keeps showing the last projects and Needs you items until the service answers again.
 - `oberth doctor` (and Health, and the `doctor` MCP tool) says it couldn't check the MCP server when Claude Code takes too long to answer, instead of saying it isn't registered and pointing to the installer.
+- `oberth doctor` says the service is slow to answer, as a warning, when its check of the service runs out of time, instead of reporting it as down.
 - A launch no longer fails with "not ready after 60s" while the server is still printing, such as a `docker compose up --build` pulling images or building. It now fails after a minute without new output, or after 10 minutes in all. `oberth launch`, `oberth check` and the MCP tools wait the same way, instead of a fixed 3 minutes.
 - Project icons that change colour with the theme (an SVG with a dark-mode style, Oberth's own mark among them) showed their light colours on a dark page in Safari, leaving Oberth's mark as a bare green dot. The dashboard now asks for each icon in its current theme and swaps them when the theme changes.
 

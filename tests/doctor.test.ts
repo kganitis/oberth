@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { diagnose, doctorFailed, formatReport, issueUrl, ISSUE_URL_MAX, mcpState, nodeOk, scrub, type DoctorReport, type Probes } from '../service/doctor.ts';
+import { diagnose, doctorFailed, formatReport, issueUrl, ISSUE_URL_MAX, mcpState, nodeOk, scrub, serviceState, type DoctorReport, type Probes } from '../service/doctor.ts';
 import { doctor, OberthError, type Api, type DoctorResult } from '../scripts/client.ts';
 
 const HOME = '/Users/sam';
@@ -19,7 +21,7 @@ function probes(over: Partial<Probes> = {}): Probes {
     macos: async () => '26.1',
     agent: async () => ({ plist: true, loaded: true, running: true, pid: 42, node: '/opt/homebrew/bin/node' }),
     nodeVersionAt: async () => 'v22.20.0',
-    serviceUp: async () => true,
+    service: async () => 'up',
     portHolder: async () => null,
     tokenMode: () => 0o600,
     app: async () => ({ installed: true, version: '0.9.0', running: true }),
@@ -47,16 +49,45 @@ test('a Mac where everything works passes every check', async () => {
 });
 
 test('a service that is down fails, naming whatever holds its port', async () => {
-  const held = await diagnose(probes({ serviceUp: async () => false, portHolder: async (p) => (p === 7777 ? 'python3' : null) }));
+  const held = await diagnose(probes({ service: async () => 'down', portHolder: async (p) => (p === 7777 ? 'python3' : null) }));
   assert.equal(check(held, 'service')!.state, 'fail');
   assert.match(check(held, 'service')!.detail, /held by python3/);
   assert.match(check(held, 'service')!.fix!, /"port" in config\.json/);
   assert.ok(doctorFailed(held));
   // without the service, what only it can check is said to wait for it
   assert.equal(check(held, 'sources')!.state, 'off');
-  const free = await diagnose(probes({ serviceUp: async () => false }));
+  const free = await diagnose(probes({ service: async () => 'down' }));
   assert.match(check(free, 'service')!.fix!, /launchctl kickstart -k gui\/\$UID\/local\.oberth/);
   assert.match(formatReport(free), /1 problem\. If a fix doesn't help, oberth report/);
+});
+
+test('a service that is slow to answer warns instead of failing, unless something else holds its port', async () => {
+  const r = await diagnose(probes({ service: async () => 'slow', portHolder: async () => 'node' }));
+  const c = check(r, 'service')!;
+  assert.equal(c.state, 'warn');
+  assert.equal(c.detail, 'slow to answer on port 7777 (pid 42)');
+  assert.match(c.fix!, /again when the Mac is less busy; if it still says this, launchctl kickstart/);
+  assert.match(check(r, 'sources')!.detail, /once the service answers$/);
+  assert.ok(!doctorFailed(r));
+  const held = check(await diagnose(probes({ service: async () => 'slow', portHolder: async () => 'python3' })), 'service')!;
+  assert.equal(held.state, 'fail');
+  assert.match(held.detail, /held by python3/);
+});
+
+test('the service check tells a service that stalls from one that is gone or answers with an error', async (t) => {
+  let answer: number | null = 200;
+  const server = createServer((_req, res) => { if (answer) res.writeHead(answer).end('{}'); });
+  const gone = () => { server.close(); server.closeAllConnections(); };
+  t.after(gone);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const port = (server.address() as AddressInfo).port;
+  assert.equal(await serviceState(port), 'up');
+  answer = 500;
+  assert.equal(await serviceState(port), 'down');
+  answer = null;
+  assert.equal(await serviceState(port, 200), 'slow');
+  gone();
+  assert.equal(await serviceState(port), 'down');
 });
 
 test('the launch agent: missing, not loaded, or starting a Node that is gone or too old', async () => {
@@ -156,7 +187,7 @@ test('oberth doctor asks the service, and checks from here when it is down or ol
 });
 
 test('a Homebrew install gets Homebrew fixes, and no check for the ~/.local/bin command', async () => {
-  const r = await diagnose(probes({ brew: true, serviceUp: async () => false, app: async () => ({ installed: false, running: false }), serviceLog: '/opt/homebrew/var/log/oberth.log' }));
+  const r = await diagnose(probes({ brew: true, service: async () => 'down', app: async () => ({ installed: false, running: false }), serviceLog: '/opt/homebrew/var/log/oberth.log' }));
   assert.match(check(r, 'service')!.fix!, /^brew services restart oberth, then read \/opt\/homebrew\/var\/log\/oberth\.log/);
   assert.match(check(r, 'app')!.fix!, /^oberth setup/);
   assert.equal(check(r, 'cli'), undefined);
