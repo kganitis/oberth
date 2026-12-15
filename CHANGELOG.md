@@ -4,6 +4,8 @@ Notable changes to Oberth. The format follows [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-15
+
 ### Added
 
 - Drop an idea from a project's Overview tab, with Undo. Dropped ideas can still be restored from Ideas.
@@ -48,6 +50,7 @@ The first release.
 - A menu bar app, a CLI and an MCP server, with a read-only mode for the MCP tools.
 - Support for Intel Macs and for Node.js from nodejs.org, Homebrew or nvm.
 
-[Unreleased]: https://github.com/kganitis/oberth/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/kganitis/oberth/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/kganitis/oberth/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/kganitis/oberth/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/kganitis/oberth/releases/tag/v0.9.0
