@@ -13,6 +13,9 @@ export type CheckState = 'ok' | 'warn' | 'fail' | 'off';
 export interface Check { id: string; label: string; state: CheckState; detail: string; fix?: string }
 export interface DoctorReport { version: string; node: string; macos: string; dir: string; checks: Check[] }
 
+/** 'unknown': Claude Code didn't answer in time, as on a Mac that is very busy. */
+export type McpState = 'registered' | 'missing' | 'no-claude' | 'unknown';
+
 export interface Probes {
   version?: string;
   /** installed with Homebrew: brew services runs it, and `oberth setup` does the rest */
@@ -43,7 +46,7 @@ export interface Probes {
   app(): Promise<{ installed: boolean; version?: string; running: boolean }>;
   /** whether ~/.local/bin/oberth is Oberth's */
   cli(): boolean;
-  mcp(): Promise<'registered' | 'missing' | 'no-claude'>;
+  mcp(): Promise<McpState>;
   has(cmd: string): boolean;
   logTail(lines: number): string[];
 }
@@ -110,6 +113,7 @@ export async function diagnose(p: Probes, facts?: ServiceFacts): Promise<DoctorR
   else add({ id: 'app', label: 'Menu bar app', state: app.running ? 'ok' : 'warn', detail: app.running ? 'running' : 'installed but not running', ...(app.running ? {} : { fix: 'open ~/Applications/Oberth.app' }) });
   if (!p.brew) add(p.cli() ? { id: 'cli', label: 'oberth command', state: 'ok', detail: '~/.local/bin/oberth' } : { id: 'cli', label: 'oberth command', state: 'warn', detail: 'not installed', fix: install });
   if (mcp === 'no-claude') add({ id: 'mcp', label: 'MCP server', state: 'off', detail: 'Claude Code not found; other agents can add scripts/mcp.ts' });
+  else if (mcp === 'unknown') add({ id: 'mcp', label: 'MCP server', state: 'warn', detail: "couldn't check: Claude Code took too long to answer", fix: 'run oberth doctor again when the Mac is less busy' });
   else add(mcp === 'registered' ? { id: 'mcp', label: 'MCP server', state: 'ok', detail: "registered with Claude Code as 'oberth'" } : { id: 'mcp', label: 'MCP server', state: 'warn', detail: 'not registered with Claude Code', fix: install });
 
   // the assistant's sources and the rest, as the service reads them
@@ -183,8 +187,14 @@ export function issueUrl(issues: string, r: DoctorReport, log: string[], home: s
 
 // ---------- the real probes ----------
 
-const run = (cmd: string, args: string[], timeout = 5000): Promise<{ ok: boolean; out: string }> =>
-  new Promise((done) => execFile(cmd, args, { timeout, encoding: 'utf8' }, (err, out) => done({ ok: !err, out: String(out ?? '') })));
+const run = (cmd: string, args: string[], timeout = 5000): Promise<{ ok: boolean; out: string; timedOut: boolean }> =>
+  new Promise((done) => execFile(cmd, args, { timeout, encoding: 'utf8' }, (err, out) => done({ ok: !err, out: String(out ?? ''), timedOut: err?.killed === true })));
+
+/** Whether Claude Code has Oberth's MCP server. Only its own answer counts as missing, not running out of time. */
+export async function mcpState(claude: string, timeout = 10_000): Promise<McpState> {
+  const r = await run(claude, ['mcp', 'get', 'oberth'], timeout);
+  return r.ok ? 'registered' : r.timedOut ? 'unknown' : 'missing';
+}
 
 export function onPath(cmd: string, pathEnv = process.env.PATH ?? ''): boolean {
   return pathEnv.split(':').some((d) => { try { return d !== '' && statSync(join(d, cmd)).isFile(); } catch { return false; } });
@@ -246,7 +256,7 @@ export function realProbes(o: RealProbeOpts): Probes {
     async mcp() {
       const claude = [o.pathEnv ?? process.env.PATH ?? '', join(o.home, '.local/bin')].join(':').split(':').map((d) => join(d, 'claude')).find((f) => { try { return statSync(f).isFile(); } catch { return false; } });
       if (!claude) return 'no-claude';
-      return (await run(claude, ['mcp', 'get', 'oberth'], 10_000)).ok ? 'registered' : 'missing';
+      return mcpState(claude);
     },
     has: (cmd) => onPath(cmd, o.pathEnv ?? process.env.PATH),
     logTail: (n) => lastLines(o.serviceLog, n),

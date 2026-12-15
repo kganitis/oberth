@@ -64,7 +64,7 @@ let port: Int = {
 /// Does what an Agenda item's button does (the service acts on it). Items the dashboard shows in a tab open the
 /// dashboard there; when the item has cleared since, the dashboard shows what is left.
 func openAgendaItem(_ key: String, projectId: String?) {
-  request("api/agenda/open", method: "POST", body: ["key": key], timeout: 10) { data in
+  request("api/agenda/open", method: "POST", body: ["key": key], timeout: 10) { data, _ in
     guard let data = data, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { openInBrowser(dashboardUrl(projectId)); return }
     let action = o["action"] as? [String: Any]
     if action?["kind"] as? String == "tab" {
@@ -72,11 +72,13 @@ func openAgendaItem(_ key: String, projectId: String?) {
     }
   }
 }
+let slowText = "Oberth is slow to answer"
 let base = URL(string: "http://127.0.0.1:\(port)")!
 
-/// Async HTTP helper (localhost only). The completion runs on the main thread; data is nil on failure.
+/// Async HTTP helper (localhost only). The completion runs on the main thread; data is nil on failure, and timedOut
+/// says the service was there but didn't answer in time (a busy Mac), rather than gone.
 func request(_ path: String, method: String = "GET", body: [String: String]? = nil, timeout: TimeInterval = 3,
-             _ done: @escaping (Data?) -> Void = { _ in }) {
+             _ done: @escaping (_ data: Data?, _ timedOut: Bool) -> Void = { _, _ in }) {
   var req = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: timeout)
   req.httpMethod = method
   let token = (try? String(contentsOf: tokenFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -85,9 +87,10 @@ func request(_ path: String, method: String = "GET", body: [String: String]? = n
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = try? JSONSerialization.data(withJSONObject: body ?? [:])
   }
-  URLSession.shared.dataTask(with: req) { data, resp, _ in
+  URLSession.shared.dataTask(with: req) { data, resp, err in
     let ok = (resp as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
-    DispatchQueue.main.async { done(ok ? data : nil) }
+    let timedOut = (err as? URLError)?.code == .timedOut
+    DispatchQueue.main.async { done(ok ? data : nil, timedOut) }
   }.resume()
 }
 
@@ -183,7 +186,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
   var iconData: [String: Data] = [:]
   var drawnSignature: Int?
   var icons: [String: NSImage] = [:]
-  var serviceDown = false
+  /// How the last poll went. Slow keeps the last list on show; down doesn't.
+  enum Service { case answering, slow, down }
+  var service = Service.answering
   var menuOpen = false
   var refreshing = false
   // Last seen status and script results, to notice crashes and finished scripts between polls.
@@ -220,8 +225,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     lamp.color = needs > 0 ? lampOrange : running > 0 ? lampGreen : nil
     item.button?.image = lamp.color == nil ? markPlain : markRing
     item.button?.title = running > 0 ? "\(running)" : ""
-    let tips = [running > 0 ? "\(running) running" : nil, needs > 0 ? "\(needs) need\(needs == 1 ? "s" : "") you" : nil].compactMap { $0 }
-    item.button?.toolTip = list == nil ? "Oberth service not running" : tips.isEmpty ? "Oberth" : tips.joined(separator: " · ")
+    let tips = [running > 0 ? "\(running) running" : nil, needs > 0 ? "\(needs) need\(needs == 1 ? "s" : "") you" : nil, service == .slow ? slowText : nil].compactMap { $0 }
+    item.button?.toolTip = list == nil && service != .slow ? "Oberth service not running" : tips.isEmpty ? "Oberth" : tips.joined(separator: " · ")
   }
 
   // MARK: notifications
@@ -295,17 +300,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
   /// The Agenda rides along with every refresh, on its own request, so a slow one holds nothing up.
   func refreshAgenda() {
-    request("api/config") { data in
+    request("api/config") { data, _ in
       if let d = data, let s = try? JSONDecoder().decode(SetupView.self, from: d) { setup = s }
     }
     guard setup.on("agenda") else { agenda = nil; agendaData = nil; return }
-    request("api/agenda") { [weak self] data in
-      guard let self = self else { return }
+    request("api/agenda") { [weak self] data, timedOut in
+      guard let self = self, !timedOut else { return }   // slow: what was waiting still is, as far as anyone knows
       let a = data.flatMap { try? JSONDecoder().decode(AgendaView.self, from: $0) }
       self.agenda = a
       self.agendaData = a == nil ? nil : data
       if let a = a { self.checkAgendaNews(a) }
-      self.setTitle(self.serviceDown ? nil : self.projects)
+      self.setTitle(self.service == .down ? nil : self.projects)
       self.redrawIfOpen()
     }
   }
@@ -315,12 +320,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     if refreshing { return }
     refreshing = true
     refreshAgenda()
-    request("api/projects") { [weak self] data in
+    request("api/projects") { [weak self] data, timedOut in
       guard let self = self else { return }
       let list = data.flatMap { try? JSONDecoder().decode([ProjectView].self, from: $0) }
-      self.serviceDown = list == nil
+      self.service = list != nil ? .answering : timedOut ? .slow : .down
       if let list = list { self.projects = list; self.projectsData = data; self.checkForNews(list) }
-      self.setTitle(list)
+      self.setTitle(self.service == .down ? nil : self.projects)
       guard withIcons, let list = list else { self.refreshing = false; self.redrawIfOpen(); return }
       let group = DispatchGroup()
       var fresh: [String: NSImage] = [:]
@@ -328,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
       for p in list where !p.hidden {
         group.enter()
         let enc = p.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? p.id
-        request("api/icon/\(enc)", timeout: 2) { d in
+        request("api/icon/\(enc)", timeout: 2) { d, _ in
           if let d = d, let img = NSImage(data: d) { img.size = NSSize(width: 18, height: 18); fresh[p.id] = img; freshData[p.id] = d }
           group.leave()
         }
@@ -344,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
   func signature() -> Int {
     var h = Hasher()
-    h.combine(serviceDown)
+    h.combine(service)
     h.combine(projectsData)
     h.combine(agendaData)
     for k in iconData.keys.sorted() { h.combine(k); h.combine(iconData[k]) }
@@ -443,8 +448,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
   func rebuild() {
     drawnSignature = signature()
     menu.removeAllItems(); actions.removeAll()
-    guard let all = projects, !serviceDown else {
-      add(projects == nil && !serviceDown ? "Loading…" : "Oberth service not running", enabled: false)
+    guard let all = projects, service != .down else {
+      add(service == .down ? "Oberth service not running" : service == .slow ? slowText : "Loading…", enabled: false)
       menu.addItem(.separator())
       add("Quit") { NSApp.terminate(nil) }
       return
@@ -456,6 +461,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     let rest = visible.filter { !$0.active && $0.foreign.isEmpty && $0.kind != "library" }
     setTitle(all)
     let path = { (p: ProjectView) in p.path }
+
+    if service == .slow {
+      add(slowText, enabled: false).toolTip = "The Mac may be busy. This is the last list Oberth gave."
+      menu.addItem(.separator())
+    }
 
     if let needs = agenda?.needs, !needs.isEmpty {
       header("NEEDS YOU")
@@ -563,7 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     let n = note.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     if !n.isEmpty { body["note"] = String(n.prefix(4000)) }
     if let id = pick.selectedItem?.representedObject as? String { body["projectId"] = id }
-    request("api/ideas", method: "POST", body: body, timeout: 10) { data in
+    request("api/ideas", method: "POST", body: body, timeout: 10) { data, _ in
       guard data == nil else { return }
       let failed = NSAlert()
       failed.messageText = "The idea wasn't saved"
@@ -590,5 +600,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
+#if OBERTH_CHECK
+// Only in the build tests/menubar.test.ts makes: no menu bar item and no timer. Each line on stdin polls the service
+// once, then the menu's rows and the tooltip are printed as one line of JSON.
+app.setActivationPolicy(.prohibited)
+delegate.item.isVisible = false
+app.delegate = nil
+func printWhenPolled() {
+  guard !delegate.refreshing else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { printWhenPolled() }; return }
+  // the Agenda comes on its own request, started with this one
+  DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+    delegate.rebuild()
+    let o: [String: Any] = ["rows": delegate.menu.items.filter { !$0.isSeparatorItem }.map { $0.title }, "tooltip": delegate.item.button?.toolTip ?? ""]
+    FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: o) + Data("\n".utf8))
+  }
+}
+Thread.detachNewThread {
+  while readLine() != nil { DispatchQueue.main.async { delegate.refresh(withIcons: false); printWhenPolled() } }
+  exit(0)
+}
+#else
 app.setActivationPolicy(.accessory)
+#endif
 app.run()

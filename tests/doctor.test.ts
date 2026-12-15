@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { diagnose, doctorFailed, formatReport, issueUrl, ISSUE_URL_MAX, nodeOk, scrub, type DoctorReport, type Probes } from '../service/doctor.ts';
+import { diagnose, doctorFailed, formatReport, issueUrl, ISSUE_URL_MAX, mcpState, nodeOk, scrub, type DoctorReport, type Probes } from '../service/doctor.ts';
 import { doctor, OberthError, type Api, type DoctorResult } from '../scripts/client.ts';
 
 const HOME = '/Users/sam';
@@ -78,6 +78,22 @@ test('the menu bar app, the command and the MCP registration only warn', async (
   assert.equal(check(await diagnose(probes({ app: async () => ({ installed: true, version: '0.9.0', running: false }) })), 'app')!.fix, 'open ~/Applications/Oberth.app');
   // no Claude Code is a choice, not a problem
   assert.equal(check(await diagnose(probes({ mcp: async () => 'no-claude' })), 'mcp')!.state, 'off');
+});
+
+test("an MCP check that ran out of time says it couldn't check, and doesn't send anyone to the installer", async () => {
+  const c = check(await diagnose(probes({ mcp: async () => 'unknown' })), 'mcp')!;
+  assert.equal(c.state, 'warn');
+  assert.match(c.detail, /^couldn't check/);
+  assert.doesNotMatch(c.detail, /not registered/);
+  assert.doesNotMatch(c.fix!, /install/);
+});
+
+test('the MCP check tells a Claude Code that is too slow from one without Oberth', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'doctor-claude-')));
+  const claude = (name: string, body: string) => { const f = join(dir, name); writeFileSync(f, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return f; };
+  assert.equal(await mcpState(claude('has', 'exit 0')), 'registered');
+  assert.equal(await mcpState(claude('hasnt', 'exit 1')), 'missing');
+  assert.equal(await mcpState(claude('slow', 'exec sleep 30'), 200), 'unknown');
 });
 
 test('config problems, a token others can read, and a proxy whose port is taken', async () => {

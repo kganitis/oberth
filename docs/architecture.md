@@ -79,7 +79,7 @@ Colours have one meaning each: orange is Needs you only, green is live (running,
 
 ## The menu bar app
 
-`menubar/Oberth.swift` is a single-file AppKit app built with the Command Line Tools' `swiftc` (`menubar/build.sh`). It never blocks on the network: it draws from the last fetched data and refreshes every 5 seconds, redrawing an open menu only when something changed. Its title is the logo mark as a template image; when the status lamp is lit (orange for Needs you, else green for running) it draws the dot itself, since a template image can't hold colour. It notifies about crashes, failed launches while you're elsewhere, long scripts finishing and new Needs you items, but not about the Agenda while the assistant's app is in front.
+`menubar/Oberth.swift` is a single-file AppKit app built with the Command Line Tools' `swiftc` (`menubar/build.sh`). It never blocks on the network: it draws from the last fetched data and refreshes every 5 seconds, redrawing an open menu only when something changed. When the service doesn't answer within 3 seconds it says so and keeps the last data on show; only a service that can't be reached, or that answers with an error, counts as not running. Its title is the logo mark as a template image; when the status lamp is lit (orange for Needs you, else green for running) it draws the dot itself, since a template image can't hold colour. It notifies about crashes, failed launches while you're elsewhere, long scripts finishing and new Needs you items, but not about the Agenda while the assistant's app is in front.
 
 ## The command line and the MCP server
 
@@ -97,7 +97,7 @@ Oberth assumes one trusted person on one Mac, and defends against web pages and 
 
 ## Tests
 
-`npm test` runs every test with Node's built-in runner; `node --test --test-name-pattern="<name>" tests/<file>.test.ts` runs one. Most tests are pure functions over hand-built inputs; `tests/server.test.ts` drives the whole API against fakes and a small real server (`tests/fixtures/fake-server.ts`). If a runner test fails mid-way, leftover fake servers can keep `node --test` alive: `pkill -9 -f fake-server.ts`.
+`npm test` runs every test with Node's built-in runner; `node --test --test-name-pattern="<name>" tests/<file>.test.ts` runs one. Most tests are pure functions over hand-built inputs; `tests/server.test.ts` drives the whole API against fakes and a small real server (`tests/fixtures/fake-server.ts`). `tests/menubar.test.ts` builds the menu bar app with `-D OBERTH_CHECK`, which prints its menu instead of showing it, and runs it against a fake service; it is skipped without `swiftc`. If a runner test fails mid-way, leftover fake servers can keep `node --test` alive: `pkill -9 -f fake-server.ts`.
 
 ### The sidebar's status, and what the dashboard is handed
 
