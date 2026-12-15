@@ -17,7 +17,8 @@ export class OberthError extends Error {
 }
 
 export interface Api {
-  get(path: string): Promise<any>;
+  /** timeout (ms): give up after that long; without one, a slow service is waited for */
+  get(path: string, timeout?: number): Promise<any>;
   post(path: string, body: unknown): Promise<any>;
   /** a plain-text route, such as a project's log */
   text(path: string): Promise<string>;
@@ -35,17 +36,18 @@ export const readToken = (): string => { try { return readFileSync(`${config.sta
 export function httpApi(base = BASE, token = readToken()): Api {
   const headers = { 'X-Oberth-Token': token, 'Content-Type': 'application/json' };
   async function call(path: string, init: RequestInit): Promise<string> {
-    let r: Response;
-    try { r = await fetch(base + path, { ...init, headers }); } catch {
+    let r: Response, text: string;
+    // the body too: a timeout can come after the headers
+    try { r = await fetch(base + path, { ...init, headers }); text = await r.text(); } catch (e) {
+      if ((e as Error)?.name === 'TimeoutError') throw new OberthError(`Oberth service is slow to answer on ${base}.`);
       throw new OberthError(`Oberth service isn't running on ${base}. Start it with: ${RESTART}, or run oberth doctor to see why.`);
     }
-    const text = await r.text();
     if (!r.ok) throw new OberthError(`${path}: ${(() => { try { return JSON.parse(text).error; } catch { return text || `HTTP ${r.status}`; } })()}`, 2, r.status);
     return text;
   }
   const parse = (t: string) => (t ? JSON.parse(t) : undefined);
   return {
-    get: async (path) => parse(await call(path, {})),
+    get: async (path, timeout) => parse(await call(path, timeout ? { signal: AbortSignal.timeout(timeout) } : {})),
     post: async (path, body) => parse(await call(path, { method: 'POST', body: JSON.stringify(body) })),
     text: (path) => call(path, {}),
   };
@@ -81,13 +83,16 @@ export async function localDoctor(): Promise<DoctorResult> {
   return { report, text: formatReport(report), local: true, ...(pkg.bugs?.url ? { issueUrl: issueUrl(pkg.bugs.url, report, log, homedir(), userInfo().username) } : {}) };
 }
 
-/** Oberth checking itself; from the service when it answers, which also knows the assistant's sources and the proxy. */
-export async function doctor(ctx: Ctx, local: () => Promise<DoctorResult> = localDoctor): Promise<DoctorResult> {
+/** How long doctor waits for the service's own report before checking from here. */
+const DOCTOR_WAIT_MS = 15_000;
+
+/** Oberth checking itself; from the service when it answers in time, which also knows the assistant's sources and the proxy. */
+export async function doctor(ctx: Ctx, local: () => Promise<DoctorResult> = localDoctor, wait = DOCTOR_WAIT_MS): Promise<DoctorResult> {
   try {
-    const r = await ctx.api.get('/api/doctor');
+    const r = await ctx.api.get('/api/doctor', wait);
     return { report: r.report, text: r.text, local: false, ...(r.issueUrl ? { issueUrl: r.issueUrl } : {}) };
   } catch (e) {
-    // down, or a service older than this route: check from here
+    // down, too slow, or a service older than this route: check from here
     if (e instanceof OberthError && (e.status === undefined || e.status === 404)) return local();
     throw e;
   }

@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { diagnose, doctorFailed, formatReport, issueUrl, ISSUE_URL_MAX, mcpState, nodeOk, scrub, serviceState, type DoctorReport, type Probes } from '../service/doctor.ts';
-import { doctor, OberthError, type Api, type DoctorResult } from '../scripts/client.ts';
+import { doctor, httpApi, OberthError, type Api, type DoctorResult } from '../scripts/client.ts';
 
 const HOME = '/Users/sam';
 
@@ -184,6 +184,27 @@ test('oberth doctor asks the service, and checks from here when it is down or ol
   assert.equal((await doctor({ api: api(new OberthError("Oberth service isn't running")), cwd: '/' }, local)).text, 'checked here');
   assert.equal((await doctor({ api: api(new OberthError('/api/doctor: not found', 2, 404)), cwd: '/' }, local)).text, 'checked here');
   await assert.rejects(doctor({ api: api(new OberthError('/api/doctor: forbidden', 2, 403)), cwd: '/' }, local), /forbidden/);
+});
+
+test("oberth doctor stops waiting for a service that stalls, before or after its headers, and checks from here", async (t) => {
+  const report = await diagnose(probes());
+  let mode: 'silent' | 'headers' | 'late' = 'silent';
+  const server = createServer((_req, res) => {
+    if (mode === 'silent') return;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (mode === 'headers') return void res.write('{"text":');
+    setTimeout(() => res.end(JSON.stringify({ report, text: 'from the service' })), 100);
+  });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const ctx = { api: httpApi(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, 'token'), cwd: '/' };
+  const local = async (): Promise<DoctorResult> => ({ report, text: 'checked here', local: true });
+  assert.equal((await doctor(ctx, local, 200)).text, 'checked here');
+  mode = 'headers';
+  assert.equal((await doctor(ctx, local, 200)).text, 'checked here');
+  // slow but within the limit: its own report, which knows more
+  mode = 'late';
+  assert.equal((await doctor(ctx, local, 5000)).text, 'from the service');
 });
 
 test('a Homebrew install gets Homebrew fixes, and no check for the ~/.local/bin command', async () => {
